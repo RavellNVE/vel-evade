@@ -1,5 +1,5 @@
 -- VEL_Full_Loader.lua — AVEL build, ollie bench
--- single file: checkpoint, teleport, evade, movement, anti, esp, avatar, gui (manual rows)
+-- FULL SINGLE FILE — jangan dicampur. hapus semua, paste ini, commit.
 
 local cfg = {
     teleport_delay = 0.15,
@@ -615,7 +615,7 @@ local function makeGui()
         end
     end)
 
-    return { gui = gui, panel = panel, row = row, openBtn = openBtn, closeBtn = closeBtn }
+    return { gui = gui, panel = panel, row = row, openBtn = openBtn, closeBtn = closeBtn, content = content }
 end
 
 -- ================= BOOT =================
