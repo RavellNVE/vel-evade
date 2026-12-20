@@ -1,5 +1,5 @@
 -- VEL_Full_Loader.lua — AVEL build, ollie bench
--- Delta-safe: no ScrollingFrame, 2-column grid, full feature
+-- Delta-safe: grid 2 kolom, no ScrollingFrame, drag panel + drag tombol VEL
 
 local cfg = {
     teleport_delay = 0.15,
@@ -269,6 +269,35 @@ local function setHeadless(v)
     end
 end
 
+-- ================= DRAG HELPER =================
+local function makeDraggable(target, handle)
+    handle = handle or target
+    local dragging, dragStart, startPos
+    handle.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1
+        or input.UserInputType == Enum.UserInputType.Touch then
+            dragging = true
+            dragStart = input.Position
+            startPos = target.Position
+            input.Changed:Connect(function()
+                if input.UserInputState == Enum.UserInputState.End then
+                    dragging = false
+                end
+            end)
+        end
+    end)
+    handle.InputChanged:Connect(function(input)
+        if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement
+        or input.UserInputType == Enum.UserInputType.Touch) then
+            local delta = input.Position - dragStart
+            target.Position = UDim2.new(
+                startPos.X.Scale, startPos.X.Offset + delta.X,
+                startPos.Y.Scale, startPos.Y.Offset + delta.Y
+            )
+        end
+    end)
+end
+
 -- ================= GUI =================
 local gui = Instance.new("ScreenGui")
 gui.Name = "VEL_UI"
@@ -428,8 +457,18 @@ openBtn.Parent = gui
 local obc = Instance.new("UICorner") obc.CornerRadius = UDim.new(1, 0) obc.Parent = openBtn
 local obs = Instance.new("UIStroke") obs.Color = Color3.fromRGB(0, 200, 140) obs.Parent = openBtn
 
-closeBtn.MouseButton1Click:Connect(function() panel.Visible = false openBtn.Visible = true end)
-openBtn.MouseButton1Click:Connect(function() panel.Visible = true openBtn.Visible = false end)
+-- drag aktif: panel lewat title, tombol bulat lewat dirinya sendiri
+makeDraggable(panel, title)
+makeDraggable(openBtn)
+
+closeBtn.MouseButton1Click:Connect(function()
+    panel.Visible = false
+    openBtn.Visible = true
+end)
+openBtn.MouseButton1Click:Connect(function()
+    panel.Visible = true
+    openBtn.Visible = false
+end)
 
 local status = Instance.new("TextLabel")
 status.Size = UDim2.new(1, -28, 0, 16)
