@@ -1,159 +1,146 @@
--- VEL_Evade_Loader.lua — AVEL build, ollie bench
--- single file, paste di executor, jalan.
+-- VEL_Full_Loader.lua — AVEL build, ollie bench
+-- single file, paste di executor / loadstring raw github.
 
-local function makeEnv()
-    return setmetatable({}, {__index = getfenv()})
-end
+local cfg = {
+    teleport_delay = 0.15,
+    evade_interval = 0.5,
+    checkpoint_sort = { by_stage = true, attr = "Stage" },
+    movement = { walk = 32, jump = 80, hip = 2, bypass = true },
+    fly = { speed = 60 },
+    noclip = false,
+    infjump = false,
+    antiafk = true,
+    esp = false,
+    antikick = true,
+    autorejoin = { enabled = true, delay = 5, max = 10 },
+    korblox = false,
+    headless = false,
+    avatar_preset = {
+        korblox_mesh = "rbxassetid://9021806673",
+        headless_mesh = "rbxassetid://11159455425",
+    },
+}
 
-local modules = {}
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local TS = game:GetService("TeleportService")
+local UIS = game:GetService("UserInputService")
+local lp = Players.LocalPlayer
 
-modules.config = function()
-    return {
-        checkpoints = {},
-        teleport_delay = 0.15,
-        evade_interval = 0.5,
-        walk_speed = 16,
-        detect_radius = 200,
-        bypass_methods = {
-            hook_heartbeat = true,
-            spoof_velocity = true,
-            clear_flags = true,
-            metatable_guard = true,
-        },
-        autofarm = {
-            enabled = false,
-            interval = 0.4,
-            max_stages = 0,
-            on_stage = function(stage, total) end,
-        },
-        antikick = {
-            enabled = true,
-            reconnect_delay = 3,
-            block_kick = true,
-        },
-        movement = {
-            enabled = true,
-            walk_speed = 32,
-            jump_power = 80,
-            hip_height = 2,
-            bypass_velocity = true,
-        },
-        autorejoin = {
-            enabled = true,
-            delay = 5,
-            max_attempts = 10,
-            place_id = nil,
-        },
-        checkpoint_sort = {
-            by_stage_attribute = true,
-            attribute_name = "Stage",
-            fallback_distance = true,
-        },
+-- ================= CHECKPOINT =================
+local Checkpoint = {}
+
+function Checkpoint.isCheckpoint(obj)
+    if not obj:IsA("BasePart") then return false end
+    local n = obj.Name:lower()
+    local pats = {
+        "checkpoint", "check point", "check_point", "flag",
+        "stage", "spawn", "goal", "finish", "marker",
+        "teleport", "save", "pad", "point",
     }
+    for _, p in ipairs(pats) do
+        if n:find(p) then return true end
+    end
+    if obj:GetAttribute("Checkpoint") == true then return true end
+    if obj:GetAttribute("CheckPoint") == true then return true end
+    if obj:GetAttribute("Stage") then return true end
+    return false
 end
 
-modules.checkpoint = function(cfg)
-    local players = game:GetService("Players")
-    local lp = players.LocalPlayer
-
-    local function isCheckpoint(obj)
-        local n = obj.Name:lower()
-        return n:find("checkpoint") or n:find("check point") or n:find("flag")
-            or (obj:IsA("BasePart") and obj:GetAttribute("Checkpoint") == true)
-    end
-
-    local function scanCheckpoints()
-        local list = {}
-        for _, d in ipairs(workspace:GetDescendants()) do
-            if d:IsA("BasePart") and isCheckpoint(d) then
-                table.insert(list, d)
-            end
+function Checkpoint.scan()
+    local list = {}
+    for _, d in ipairs(workspace:GetDescendants()) do
+        if Checkpoint.isCheckpoint(d) then
+            table.insert(list, d)
         end
-        if cfg.checkpoint_sort.by_stage_attribute then
-            local attr = cfg.checkpoint_sort.attribute_name
-            table.sort(list, function(a, b)
-                local sa, sb = a:GetAttribute(attr), b:GetAttribute(attr)
-                if sa and sb then return sa < sb end
-                if sa then return true end
-                if sb then return false end
-                local hrp = lp.Character and lp.Character:FindFirstChild("HumanoidRootPart")
-                if hrp then
-                    return (a.Position - hrp.Position).Magnitude
-                        < (b.Position - hrp.Position).Magnitude
-                end
-                return false
-            end)
-        elseif cfg.checkpoint_sort.fallback_distance then
+    end
+    if cfg.checkpoint_sort.by_stage then
+        local attr = cfg.checkpoint_sort.attr
+        table.sort(list, function(a, b)
+            local sa, sb = a:GetAttribute(attr), b:GetAttribute(attr)
+            if sa and sb then return sa < sb end
+            if sa then return true end
+            if sb then return false end
             local hrp = lp.Character and lp.Character:FindFirstChild("HumanoidRootPart")
             if hrp then
-                table.sort(list, function(a, b)
-                    return (a.Position - hrp.Position).Magnitude
-                        < (b.Position - hrp.Position).Magnitude
+                return (a.Position - hrp.Position).Magnitude
+                    < (b.Position - hrp.Position).Magnitude
+            end
+            return false
+        end)
+    end
+    return list
+end
+
+function Checkpoint.debugScan()
+    local hits = {}
+    for _, d in ipairs(workspace:GetDescendants()) do
+        if d:IsA("BasePart") then
+            local n = d.Name:lower()
+            if n:find("check") or n:find("stage") or n:find("spawn")
+            or n:find("flag") or n:find("point") or n:find("tp")
+            or n:find("finish") or n:find("goal") or n:find("marker") then
+                table.insert(hits, d:GetFullName())
+            end
+        end
+    end
+    print("[VEL] candidate parts:", #hits)
+    for i, v in ipairs(hits) do
+        if i <= 30 then print(i, v) end
+    end
+    return hits
+end
+
+function Checkpoint.teleportTo(part)
+    if not part or not part.Parent then return false end
+    local hrp = lp.Character and lp.Character:FindFirstChild("HumanoidRootPart")
+    if not hrp then return false end
+    hrp.CFrame = CFrame.new(part.Position + Vector3.new(0, 3, 0))
+    return true
+end
+
+function Checkpoint.teleportNext()
+    local list = Checkpoint.scan()
+    if #list == 0 then
+        warn("[VEL] no checkpoint found")
+        return false
+    end
+    for _, part in ipairs(list) do
+        if Checkpoint.teleportTo(part) then
+            task.wait(cfg.teleport_delay)
+            local hrp = lp.Character and lp.Character:FindFirstChild("HumanoidRootPart")
+            if hrp then
+                pcall(function()
+                    firetouchinterest(hrp, part, 0)
+                    firetouchinterest(hrp, part, 1)
                 end)
             end
         end
-        return list
     end
-
-    local function teleportTo(part)
-        if not part or not part.Parent then return false end
-        local hrp = lp.Character and lp.Character:FindFirstChild("HumanoidRootPart")
-        if not hrp then return false end
-        hrp.CFrame = CFrame.new(part.Position + Vector3.new(0, 3, 0))
-        return true
-    end
-
-    local function teleportNext()
-        local list = scanCheckpoints()
-        if #list == 0 then
-            warn("[VEL] no checkpoint found")
-            return false
-        end
-        for _, part in ipairs(list) do
-            if teleportTo(part) then
-                task.wait(cfg.teleport_delay)
-                local hrp = lp.Character and lp.Character:FindFirstChild("HumanoidRootPart")
-                if hrp then
-                    firetouchinterest(hrp, part, 0)
-                    firetouchinterest(hrp, part, 1)
-                end
-            end
-        end
-        return true
-    end
-
-    return { scan = scanCheckpoints, teleportTo = teleportTo, teleportNext = teleportNext }
+    return true
 end
 
-modules.evade = function(cfg)
-    local players = game:GetService("Players")
-    local lp = players.LocalPlayer
-
-    local function clearFlags()
-        if not cfg.bypass_methods.clear_flags then return end
-        pcall(function()
-            for _, v in pairs(getgenv() or {}) do
-                if type(v) == "table" and rawget(v, "_flags") then
-                    rawset(v, "_flags", {})
-                end
+-- ================= EVADE =================
+local Evade = {}
+function Evade.run()
+    pcall(function()
+        for _, v in pairs(getgenv() or {}) do
+            if type(v) == "table" and rawget(v, "_flags") then
+                rawset(v, "_flags", {})
             end
-        end)
+        end
+    end)
+    local char = lp.Character
+    local hum = char and char:FindFirstChild("Humanoid")
+    local hrp = char and char:FindFirstChild("HumanoidRootPart")
+    if hum then
         pcall(function()
-            local char = lp.Character
-            local hum = char and char:FindFirstChild("Humanoid")
-            if hum and getconnections then
+            if getconnections then
                 for _, c in getconnections(hum.HealthChanged) do
                     if c.Function then c:Disconnect() end
                 end
             end
         end)
-    end
-
-    local function hookHeartbeat()
-        if not cfg.bypass_methods.hook_heartbeat then return end
-        local char = lp.Character
-        local hum = char and char:FindFirstChild("Humanoid")
-        if not hum then return end
         pcall(function()
             local old
             old = hookfunction(hum.ChangeState, function(self, state)
@@ -165,387 +152,536 @@ modules.evade = function(cfg)
             end)
         end)
     end
-
-    local function spoofVelocity()
-        if not cfg.bypass_methods.spoof_velocity then return end
-        local char = lp.Character
-        local hrp = char and char:FindFirstChild("HumanoidRootPart")
-        if not hrp then return end
+    if hrp then
         pcall(function()
             local mt = getrawmetatable(hrp)
             if mt and setreadonly then setreadonly(mt, false) end
-            local oldIndex = mt.__index
-            mt.__index = function(self, k)
-                if k == "Velocity" or k == "AssemblyLinearVelocity" then
-                    return Vector3.new(0, 0, 0)
+            if mt then
+                local old = mt.__index
+                mt.__index = function(self, k)
+                    if k == "Velocity" or k == "AssemblyLinearVelocity" then
+                        return Vector3.new(0, 0, 0)
+                    end
+                    return old(self, k)
                 end
-                return oldIndex(self, k)
             end
             if setreadonly then setreadonly(mt, true) end
         end)
     end
-
-    local function metatableGuard()
-        if not cfg.bypass_methods.metatable_guard then return end
-        pcall(function()
-            local ac = getgenv()._anticheat or getgenv().AC
-            if ac and type(ac) == "table" then
-                setmetatable(ac, {
-                    __index = function() return nil end,
-                    __newindex = function() end,
-                })
-            end
-        end)
-    end
-
-    local function runEvade()
-        clearFlags()
-        hookHeartbeat()
-        spoofVelocity()
-        metatableGuard()
-    end
-
-    task.spawn(function()
-        while task.wait(cfg.evade_interval) do
-            pcall(runEvade)
+    pcall(function()
+        local ac = getgenv()._anticheat or getgenv().AC
+        if ac and type(ac) == "table" then
+            setmetatable(ac, { __index = function() return nil end, __newindex = function() end })
         end
     end)
-
-    return { runEvade = runEvade }
 end
 
-modules.autofarm = function(cfg, checkpoint)
-    local players = game:GetService("Players")
-    local lp = players.LocalPlayer
+-- ================= MOVEMENT =================
+local Movement = { flyConn = nil, flyBV = nil, noclipConn = nil, infJumpConn = nil }
 
-    local running = false
-    local currentStage = 0
-    local totalStages = 0
-
-    local function detectTotalStages()
-        totalStages = #checkpoint.scan()
-        return totalStages
-    end
-
-    local function farmStep()
-        if not running then return false end
-        local list = checkpoint.scan()
-        if #list == 0 then return false end
-        if cfg.autofarm.max_stages > 0 and currentStage >= cfg.autofarm.max_stages then
-            return false
-        end
-        local hrp = lp.Character and lp.Character:FindFirstChild("HumanoidRootPart")
-        if not hrp then return false end
-        local nearest, nearestDist = nil, math.huge
-        for _, part in ipairs(list) do
-            local d = (part.Position - hrp.Position).Magnitude
-            if d < nearestDist then nearest, nearestDist = part, d end
-        end
-        if not nearest then return false end
-        checkpoint.teleportTo(nearest)
-        task.wait(cfg.teleport_delay)
-        firetouchinterest(hrp, nearest, 0)
-        firetouchinterest(hrp, nearest, 1)
-        currentStage += 1
-        if cfg.autofarm.on_stage then
-            pcall(cfg.autofarm.on_stage, currentStage, totalStages)
-        end
-        return true
-    end
-
-    local function start()
-        if running then return end
-        running = true
-        detectTotalStages()
-        currentStage = 0
-        task.spawn(function()
-            while running do
-                local ok = farmStep()
-                if not ok then
-                    task.wait(cfg.autofarm.interval * 2)
-                end
-                task.wait(cfg.autofarm.interval)
-            end
-        end)
-    end
-
-    local function stop() running = false end
-    local function status()
-        return { running = running, stage = currentStage, total = totalStages }
-    end
-
-    return { start = start, stop = stop, status = status, detectTotalStages = detectTotalStages }
-end
-
-modules.antikick = function(cfg)
-    local players = game:GetService("Players")
-    local lp = players.LocalPlayer
-
-    local function hookKick()
-        if not cfg.antikick.block_kick then return end
+function Movement.applySpeed()
+    local char = lp.Character
+    local hum = char and char:FindFirstChild("Humanoid")
+    if not hum then return end
+    hum.WalkSpeed = cfg.movement.walk
+    hum.JumpPower = cfg.movement.jump
+    hum.HipHeight = cfg.movement.hip
+    hum.UseJumpPower = true
+    if cfg.movement.bypass then
         pcall(function()
-            hookfunction(lp.Kick, function(self, reason)
-                warn("[VEL] kick blocked:", reason)
-                return nil
-            end)
-        end)
-        pcall(function()
-            for _, c in getconnections(lp.OnTeleport) do
-                if c.Function then c:Disconnect() end
-            end
-        end)
-    end
-
-    local function reconnect()
-        task.wait(cfg.antikick.reconnect_delay)
-        pcall(function()
-            game:GetService("TeleportService"):Teleport(game.PlaceId, lp)
-        end)
-    end
-
-    local function watch()
-        lp.OnTeleport:Connect(function()
-            if cfg.antikick.enabled then reconnect() end
-        end)
-        lp.CharacterRemoving:Connect(function()
-            task.wait(cfg.antikick.reconnect_delay)
-            if cfg.antikick.enabled then
-                pcall(function()
-                    game:GetService("TeleportService"):Teleport(game.PlaceId, lp)
-                end)
-            end
-        end)
-    end
-
-    return { hookKick = hookKick, reconnect = reconnect, watch = watch }
-end
-
-modules.speed = function(cfg)
-    local players = game:GetService("Players")
-    local lp = players.LocalPlayer
-
-    local function apply()
-        if not cfg.movement.enabled then return end
-        local char = lp.Character or lp.CharacterAdded:Wait()
-        local hum = char:WaitForChild("Humanoid")
-        hum.WalkSpeed = cfg.movement.walk_speed
-        hum.JumpPower = cfg.movement.jump_power
-        hum.HipHeight = cfg.movement.hip_height
-        hum.UseJumpPower = true
-        if cfg.movement.bypass_velocity then
-            pcall(function()
-                local mt = getrawmetatable(hum)
-                if mt and setreadonly then setreadonly(mt, false) end
-                local oldIndex = mt.__index
+            local mt = getrawmetatable(hum)
+            if mt and setreadonly then setreadonly(mt, false) end
+            if mt then
+                local old = mt.__index
                 mt.__index = function(self, k)
-                    if k == "WalkSpeed" or k == "JumpPower" then
-                        return 16
-                    end
-                    return oldIndex(self, k)
+                    if k == "WalkSpeed" or k == "JumpPower" then return 16 end
+                    return old(self, k)
                 end
-                if setreadonly then setreadonly(mt, true) end
+            end
+            if setreadonly then setreadonly(mt, true) end
+        end)
+    end
+end
+
+function Movement.setNoclip(v)
+    cfg.noclip = v
+    if v then
+        if Movement.noclipConn then return end
+        Movement.noclipConn = RunService.Stepped:Connect(function()
+            local char = lp.Character
+            if not char then return end
+            for _, p in ipairs(char:GetDescendants()) do
+                if p:IsA("BasePart") and p.CanCollide then
+                    p.CanCollide = false
+                end
+            end
+        end)
+    elseif Movement.noclipConn then
+        Movement.noclipConn:Disconnect()
+        Movement.noclipConn = nil
+    end
+end
+
+function Movement.setInfJump(v)
+    cfg.infjump = v
+    if v and not Movement.infJumpConn then
+        Movement.infJumpConn = UIS.InputBegan:Connect(function(input, gpe)
+            if gpe then return end
+            if input.KeyCode == Enum.KeyCode.Space then
+                local hum = lp.Character and lp.Character:FindFirstChild("Humanoid")
+                if hum then hum:ChangeState(Enum.HumanoidStateType.Jumping) end
+            end
+        end)
+    elseif not v and Movement.infJumpConn then
+        Movement.infJumpConn:Disconnect()
+        Movement.infJumpConn = nil
+    end
+end
+
+function Movement.setFly(v)
+    if v then
+        local char = lp.Character
+        local hrp = char and char:FindFirstChild("HumanoidRootPart")
+        if not hrp then return end
+        local bv = Instance.new("BodyVelocity")
+        bv.MaxForce = Vector3.new(1e5, 1e5, 1e5)
+        bv.Velocity = Vector3.new(0, 0, 0)
+        bv.Parent = hrp
+        Movement.flyBV = bv
+        Movement.flyConn = RunService.RenderStepped:Connect(function()
+            local cam = workspace.CurrentCamera
+            local dir = Vector3.new(0, 0, 0)
+            local keys = UIS:GetKeysPressed()
+            for _, key in ipairs(keys) do
+                if key.KeyCode == Enum.KeyCode.W then dir += cam.CFrame.LookVector end
+                if key.KeyCode == Enum.KeyCode.S then dir -= cam.CFrame.LookVector end
+                if key.KeyCode == Enum.KeyCode.A then dir -= cam.CFrame.RightVector end
+                if key.KeyCode == Enum.KeyCode.D then dir += cam.CFrame.RightVector end
+                if key.KeyCode == Enum.KeyCode.Space then dir += Vector3.new(0, 1, 0) end
+                if key.KeyCode == Enum.KeyCode.LeftShift then dir -= Vector3.new(0, 1, 0) end
+            end
+            bv.Velocity = dir * cfg.fly.speed
+        end)
+    else
+        if Movement.flyConn then Movement.flyConn:Disconnect() Movement.flyConn = nil end
+        if Movement.flyBV then Movement.flyBV:Destroy() Movement.flyBV = nil end
+    end
+end
+
+-- ================= ANTI =================
+local Anti = { attempts = 0 }
+
+function Anti.hookKick()
+    pcall(function()
+        hookfunction(lp.Kick, function(self, reason)
+            warn("[VEL] kick blocked:", reason)
+            return nil
+        end)
+    end)
+end
+
+function Anti.rejoin()
+    if not cfg.autorejoin.enabled then return end
+    if Anti.attempts >= cfg.autorejoin.max then
+        warn("[VEL] autorejoin max attempts")
+        return
+    end
+    Anti.attempts += 1
+    task.wait(cfg.autorejoin.delay)
+    pcall(function() TS:Teleport(game.PlaceId, lp) end)
+end
+
+function Anti.watch()
+    lp.OnTeleport:Connect(function() Anti.rejoin() end)
+    Players.PlayerRemoving:Connect(function(p) if p == lp then Anti.rejoin() end end)
+end
+
+function Anti.antiAFK()
+    pcall(function()
+        local vu = game:GetService("VirtualUser")
+        lp.Idled:Connect(function()
+            vu:CaptureController()
+            vu:ClickButton2(Vector2.new())
+        end)
+    end)
+end
+
+-- ================= ESP =================
+local ESP = { conn = nil }
+
+function ESP.toggle(v)
+    cfg.esp = v
+    if v then
+        if ESP.conn then return end
+        ESP.conn = RunService.RenderStepped:Connect(function()
+            for _, p in ipairs(Players:GetPlayers()) do
+                if p ~= lp and p.Character then
+                    local hrp = p.Character:FindFirstChild("HumanoidRootPart")
+                    if hrp and not hrp:FindFirstChild("VEL_ESP") then
+                        local bb = Instance.new("BillboardGui")
+                        bb.Name = "VEL_ESP"
+                        bb.Size = UDim2.new(0, 100, 0, 30)
+                        bb.Adornee = hrp
+                        bb.AlwaysOnTop = true
+                        bb.Parent = hrp
+                        local tl = Instance.new("TextLabel")
+                        tl.Size = UDim2.new(1, 0, 1, 0)
+                        tl.BackgroundTransparency = 1
+                        tl.Text = p.Name
+                        tl.TextColor3 = Color3.fromRGB(0, 255, 180)
+                        tl.TextStrokeTransparency = 0
+                        tl.Parent = bb
+                    end
+                end
+            end
+        end)
+    elseif ESP.conn then
+        ESP.conn:Disconnect()
+        ESP.conn = nil
+        for _, p in ipairs(Players:GetPlayers()) do
+            if p.Character then
+                local hrp = p.Character:FindFirstChild("HumanoidRootPart")
+                local bb = hrp and hrp:FindFirstChild("VEL_ESP")
+                if bb then bb:Destroy() end
+            end
+        end
+    end
+end
+
+-- ================= AVATAR =================
+local Avatar = {}
+
+local function getCharParts()
+    local char = lp.Character
+    if not char then return nil end
+    return char, char:FindFirstChild("Head"), char:FindFirstChild("Right Leg"), char:FindFirstChild("Right Foot")
+end
+
+function Avatar.setKorblox(v)
+    local char = lp.Character
+    if not char then return end
+    local rightLegNames = { "Right Leg", "RightUpperLeg", "RightLowerLeg" }
+    local rightLeg, rightFoot
+
+    for _, n in ipairs(rightLegNames) do
+        local p = char:FindFirstChild(n)
+        if p then rightLeg = rightLeg or p end
+    end
+    rightFoot = char:FindFirstChild("Right Foot") or char:FindFirstChild("RightFoot")
+
+    if v then
+        for _, d in ipairs(char:GetDescendants()) do
+            if d:IsA("Accessory") and d.Name:lower():find("leg") then
+                d:Destroy()
+            end
+        end
+        for _, n in ipairs(rightLegNames) do
+            local p = char:FindFirstChild(n)
+            if p then
+                local mesh = p:FindFirstChild("VEL_KorbloxMesh")
+                if not mesh then
+                    mesh = Instance.new("SpecialMesh")
+                    mesh.Name = "VEL_KorbloxMesh"
+                    mesh.MeshType = Enum.MeshType.FileMesh
+                    mesh.MeshId = cfg.avatar_preset.korblox_mesh
+                    mesh.Scale = Vector3.new(1, 1, 1)
+                    mesh.Parent = p
+                end
+                p.Color = Color3.fromRGB(0, 0, 0)
+                p.Material = Enum.Material.SmoothPlastic
+            end
+        end
+        if rightFoot then rightFoot.Transparency = 1 end
+    else
+        for _, n in ipairs(rightLegNames) do
+            local p = char:FindFirstChild(n)
+            if p then
+                local mesh = p:FindFirstChild("VEL_KorbloxMesh")
+                if mesh then mesh:Destroy() end
+                p.Color = Color3.fromRGB(255, 255, 0)
+            end
+        end
+        if rightFoot then rightFoot.Transparency = 0 end
+    end
+end
+
+function Avatar.setHeadless(v)
+    local char = lp.Character
+    if not char then return end
+    local head = char:FindFirstChild("Head")
+    if not head then return end
+    if v then
+        for _, d in ipairs(char:GetDescendants()) do
+            if d:IsA("Accessory") and d.AccessoryType == Enum.AccessoryType.Hat then
+                d:Destroy()
+            end
+        end
+        head.Transparency = 1
+        local mesh = head:FindFirstChild("VEL_HeadlessMesh")
+        if not mesh then
+            mesh = Instance.new("SpecialMesh")
+            mesh.Name = "VEL_HeadlessMesh"
+            mesh.MeshType = Enum.MeshType.FileMesh
+            mesh.MeshId = cfg.avatar_preset.headless_mesh
+            mesh.Scale = Vector3.new(0.01, 0.01, 0.01)
+            mesh.Parent = head
+        end
+    else
+        head.Transparency = 0
+        local mesh = head:FindFirstChild("VEL_HeadlessMesh")
+        if mesh then mesh:Destroy() end
+    end
+end
+
+function Avatar.watch()
+    lp.CharacterAdded:Connect(function()
+        task.wait(0.3)
+        if cfg.korblox then Avatar.setKorblox(true) end
+        if cfg.headless then Avatar.setHeadless(true) end
+    end)
+end
+
+-- ================= GUI =================
+local function makeGui()
+    local gui = Instance.new("ScreenGui")
+    gui.Name = "VEL_UI"
+    gui.ResetOnSpawn = false
+    gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+    gui.Parent = lp:WaitForChild("PlayerGui")
+
+    local panel = Instance.new("Frame")
+    panel.Size = UDim2.new(0, 330, 0, 510)
+    panel.Position = UDim2.new(0, 20, 0, 60)
+    panel.BackgroundColor3 = Color3.fromRGB(14, 14, 18)
+    panel.BackgroundTransparency = 0.06
+    panel.BorderSizePixel = 0
+    panel.Parent = gui
+    local pc = Instance.new("UICorner") pc.CornerRadius = UDim.new(0, 10) pc.Parent = panel
+    local ps = Instance.new("UIStroke") ps.Color = Color3.fromRGB(40, 40, 50) ps.Thickness = 1 ps.Parent = panel
+
+    local header = Instance.new("Frame")
+    header.Size = UDim2.new(1, 0, 0, 46)
+    header.BackgroundTransparency = 1
+    header.Parent = panel
+    local title = Instance.new("TextLabel")
+    title.Size = UDim2.new(1, -20, 0, 24)
+    title.Position = UDim2.new(0, 14, 0, 4)
+    title.BackgroundTransparency = 1
+    title.Text = "VEL // AVEL"
+    title.TextColor3 = Color3.fromRGB(235, 235, 240)
+    title.Font = Enum.Font.GothamMedium
+    title.TextSize = 15
+    title.TextXAlignment = Enum.TextXAlignment.Left
+    title.Parent = header
+    local sub = Instance.new("TextLabel")
+    sub.Size = UDim2.new(1, -20, 0, 14)
+    sub.Position = UDim2.new(0, 14, 0, 26)
+    sub.BackgroundTransparency = 1
+    sub.Text = "bench build"
+    sub.TextColor3 = Color3.fromRGB(120, 120, 130)
+    sub.Font = Enum.Font.Code
+    sub.TextSize = 10
+    sub.TextXAlignment = Enum.TextXAlignment.Left
+    sub.Parent = header
+
+    local div = Instance.new("Frame")
+    div.Size = UDim2.new(1, -28, 0, 1)
+    div.Position = UDim2.new(0, 14, 0, 46)
+    div.BackgroundColor3 = Color3.fromRGB(38, 38, 48)
+    div.BorderSizePixel = 0
+    div.Parent = panel
+
+    local scroll = Instance.new("ScrollingFrame")
+    scroll.Size = UDim2.new(1, -28, 1, -84)
+    scroll.Position = UDim2.new(0, 14, 0, 56)
+    scroll.BackgroundTransparency = 1
+    scroll.BorderSizePixel = 0
+    scroll.ScrollBarThickness = 2
+    scroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+    scroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+    scroll.Parent = panel
+
+    local list = Instance.new("Frame")
+    list.Size = UDim2.new(1, 0, 1, 0)
+    list.BackgroundTransparency = 1
+    list.Parent = scroll
+    local layout = Instance.new("UIListLayout")
+    layout.SortOrder = Enum.SortOrder.LayoutOrder
+    layout.Padding = UDim.new(0, 4)
+    layout.Parent = list
+
+    local function row(text, kind)
+        local r = Instance.new("Frame")
+        r.Size = UDim2.new(1, 0, 0, 32)
+        r.BackgroundColor3 = Color3.fromRGB(20, 20, 26)
+        r.BackgroundTransparency = 0.25
+        r.BorderSizePixel = 0
+        r.Parent = list
+        local rc = Instance.new("UICorner") rc.CornerRadius = UDim.new(0, 6) rc.Parent = r
+        local lbl = Instance.new("TextLabel")
+        lbl.Size = UDim2.new(1, -90, 1, 0)
+        lbl.Position = UDim2.new(0, 12, 0, 0)
+        lbl.BackgroundTransparency = 1
+        lbl.Text = text
+        lbl.TextColor3 = Color3.fromRGB(220, 220, 228)
+        lbl.Font = Enum.Font.Gotham
+        lbl.TextSize = 12
+        lbl.TextXAlignment = Enum.TextXAlignment.Left
+        lbl.Parent = r
+
+        if kind == "toggle" then
+            local sw = Instance.new("TextButton")
+            sw.Size = UDim2.new(0, 40, 0, 20)
+            sw.Position = UDim2.new(1, -50, 0.5, -10)
+            sw.BackgroundColor3 = Color3.fromRGB(60, 60, 70)
+            sw.Text = ""
+            sw.AutoButtonColor = false
+            sw.Parent = r
+            local swc = Instance.new("UICorner") swc.CornerRadius = UDim.new(1, 0) swc.Parent = sw
+            local knob = Instance.new("Frame")
+            knob.Size = UDim2.new(0, 16, 0, 16)
+            knob.Position = UDim2.new(0, 2, 0.5, -8)
+            knob.BackgroundColor3 = Color3.fromRGB(240, 240, 245)
+            knob.BorderSizePixel = 0
+            knob.Parent = sw
+            local kc = Instance.new("UICorner") kc.CornerRadius = UDim.new(1, 0) kc.Parent = knob
+            local state = false
+            local function set(v)
+                state = v
+                if state then
+                    sw.BackgroundColor3 = Color3.fromRGB(0, 200, 140)
+                    knob.Position = UDim2.new(1, -18, 0.5, -8)
+                else
+                    sw.BackgroundColor3 = Color3.fromRGB(60, 60, 70)
+                    knob.Position = UDim2.new(0, 2, 0.5, -8)
+                end
+            end
+            sw.MouseButton1Click:Connect(function()
+                set(not state)
+                if r._onToggle then r._onToggle(state) end
             end)
+            r.SetToggle = set
+            return r
+        else
+            local btn = Instance.new("TextButton")
+            btn.Size = UDim2.new(1, 0, 1, 0)
+            btn.BackgroundTransparency = 1
+            btn.Text = ""
+            btn.Parent = r
+            btn.MouseButton1Click:Connect(function()
+                if r._onClick then r._onClick() end
+            end)
+            return r
         end
     end
 
-    local function watch()
-        lp.CharacterAdded:Connect(function()
-            task.wait(0.2)
-            apply()
-        end)
-    end
-
-    return { apply = apply, watch = watch }
+    return { gui = gui, panel = panel, row = row }
 end
 
-modules.autorejoin = function(cfg)
-    local players = game:GetService("Players")
-    local lp = players.LocalPlayer
-    local ts = game:GetService("TeleportService")
-    local attempts = 0
+-- ================= BOOT =================
+local ui = makeGui()
+local row = ui.row
 
-    local function doRejoin()
-        if not cfg.autorejoin.enabled then return end
-        if attempts >= cfg.autorejoin.max_attempts then
-            warn("[VEL] autorejoin max attempts reached")
-            return
+-- checkpoint & teleport dulu
+local rTp = row("Teleport Checkpoint", "button")
+rTp._onClick = function()
+    task.spawn(function() Checkpoint.teleportNext() end)
+end
+
+local rScan = row("Scan Checkpoints", "button")
+rScan._onClick = function()
+    Checkpoint.debugScan()
+end
+
+local rTpNext = row("Teleport Next CP", "button")
+rTpNext._onClick = function()
+    task.spawn(function()
+        local list = Checkpoint.scan()
+        if #list > 0 then
+            for _, p in ipairs(list) do
+                Checkpoint.teleportTo(p)
+                task.wait(cfg.teleport_delay)
+            end
         end
-        attempts += 1
-        local placeId = cfg.autorejoin.place_id or game.PlaceId
-        task.wait(cfg.autorejoin.delay)
-        pcall(function()
-            ts:Teleport(placeId, lp)
-        end)
-    end
-
-    local function watch()
-        lp.OnTeleport:Connect(function() doRejoin() end)
-        players.PlayerRemoving:Connect(function(p)
-            if p == lp then doRejoin() end
-        end)
-        pcall(function()
-            game:GetService("RobloxReplicatedStorage")
-                .GetAttributeChangedSignal("DisconnectReason")
-                :Connect(function() doRejoin() end)
-        end)
-    end
-
-    return { watch = watch, doRejoin = doRejoin }
+    end)
 end
 
--- ===== boot =====
-local cfg = modules.config()
-local checkpoint = modules.checkpoint(cfg)
-local evade = modules.evade(cfg)
-local autofarm = modules.autofarm(cfg, checkpoint)
-local antikick = modules.antikick(cfg)
-local speed = modules.speed(cfg)
-local autorejoin = modules.autorejoin(cfg)
+local rEvade = row("Evade", "toggle")
+rEvade._onToggle = function(v) if v then Evade.run() end end
+rEvade.SetToggle(true)
 
-local players = game:GetService("Players")
-local lp = players.LocalPlayer
+local rSpeed = row("Speed / Jump", "toggle")
+rSpeed._onToggle = function(v)
+    if v then Movement.applySpeed()
+    else
+        local hum = lp.Character and lp.Character:FindFirstChild("Humanoid")
+        if hum then hum.WalkSpeed = 16 hum.JumpPower = 50 end
+    end
+end
+rSpeed.SetToggle(true)
 
--- GUI
-local gui = Instance.new("ScreenGui")
-gui.Name = "VEL_Evade"
-gui.ResetOnSpawn = false
-gui.Parent = lp:WaitForChild("PlayerGui")
+local rFly = row("Fly", "toggle")
+rFly._onToggle = function(v) Movement.setFly(v) end
 
-local frame = Instance.new("Frame")
-frame.Size = UDim2.new(0, 240, 0, 280)
-frame.Position = UDim2.new(1, -260, 0, 20)
-frame.BackgroundColor3 = Color3.fromRGB(20, 20, 25)
-frame.BackgroundTransparency = 0.15
-frame.BorderSizePixel = 0
-frame.Parent = gui
+local rNoclip = row("Noclip", "toggle")
+rNoclip._onToggle = function(v) Movement.setNoclip(v) end
 
-local title = Instance.new("TextLabel")
-title.Size = UDim2.new(1, 0, 0, 30)
-title.BackgroundTransparency = 1
-title.Text = "AVEL // VEL EVADE"
-title.TextColor3 = Color3.fromRGB(0, 255, 180)
-title.Font = Enum.Font.Code
-title.TextSize = 14
-title.Parent = frame
+local rInfJump = row("Infinite Jump", "toggle")
+rInfJump._onToggle = function(v) Movement.setInfJump(v) end
 
-local function makeBtn(text, y, color)
-    local b = Instance.new("TextButton")
-    b.Size = UDim2.new(0, 220, 0, 28)
-    b.Position = UDim2.new(0, 10, 0, y)
-    b.BackgroundColor3 = color
-    b.Text = text
-    b.TextColor3 = Color3.fromRGB(255, 255, 255)
-    b.Font = Enum.Font.Code
-    b.TextSize = 11
-    b.Parent = frame
-    return b
+local rAntiAFK = row("Anti AFK", "toggle")
+rAntiAFK._onToggle = function(v) if v then Anti.antiAFK() end end
+rAntiAFK.SetToggle(true)
+
+local rESP = row("ESP Player", "toggle")
+rESP._onToggle = function(v) ESP.toggle(v) end
+
+local rKick = row("Antikick", "toggle")
+rKick._onToggle = function(v) cfg.antikick = v if v then Anti.hookKick() end end
+rKick.SetToggle(true)
+
+local rRejoin = row("Autorejoin", "toggle")
+rRejoin._onToggle = function(v) cfg.autorejoin.enabled = v end
+rRejoin.SetToggle(true)
+
+local rKorblox = row("Korblox", "toggle")
+rKorblox._onToggle = function(v)
+    cfg.korblox = v
+    Avatar.setKorblox(v)
 end
 
-local btnTp    = makeBtn("TELEPORT CHECKPOINT", 40,  Color3.fromRGB(0, 200, 140))
-local btnEvade = makeBtn("EVADE: ON",         74,  Color3.fromRGB(90, 0, 0))
-local btnFarm  = makeBtn("AUTOFARM: OFF",     108, Color3.fromRGB(40, 40, 90))
-local btnKick  = makeBtn("ANTIKICK: ON",      142, Color3.fromRGB(40, 40, 90))
-local btnSpeed = makeBtn("SPEED: ON",         176, Color3.fromRGB(40, 40, 90))
-local btnRejoin= makeBtn("AUTOREJOIN: ON",    210, Color3.fromRGB(40, 40, 90))
+local rHeadless = row("Headless", "toggle")
+rHeadless._onToggle = function(v)
+    cfg.headless = v
+    Avatar.setHeadless(v)
+end
 
 local status = Instance.new("TextLabel")
-status.Size = UDim2.new(1, 0, 0, 40)
-status.Position = UDim2.new(0, 0, 0, 242)
+status.Size = UDim2.new(1, -28, 0, 20)
+status.Position = UDim2.new(0, 14, 1, -28)
 status.BackgroundTransparency = 1
 status.Text = "idle"
-status.TextColor3 = Color3.fromRGB(200, 200, 200)
+status.TextColor3 = Color3.fromRGB(120, 120, 130)
 status.Font = Enum.Font.Code
 status.TextSize = 10
-status.TextWrapped = true
-status.Parent = frame
-
-btnTp.MouseButton1Click:Connect(function()
-    status.Text = "teleporting..."
-    task.spawn(function()
-        local ok = checkpoint.teleportNext()
-        status.Text = ok and "done" or "no checkpoint"
-    end)
-end)
-
-btnEvade.MouseButton1Click:Connect(function()
-    if btnEvade.Text == "EVADE: ON" then
-        evade.runEvade()
-        btnEvade.Text = "EVADE: OFF"
-        btnEvade.BackgroundColor3 = Color3.fromRGB(0, 120, 0)
-    else
-        btnEvade.Text = "EVADE: ON"
-        btnEvade.BackgroundColor3 = Color3.fromRGB(90, 0, 0)
-    end
-end)
-
-btnFarm.MouseButton1Click:Connect(function()
-    if btnFarm.Text == "AUTOFARM: OFF" then
-        autofarm.start()
-        btnFarm.Text = "AUTOFARM: ON"
-        btnFarm.BackgroundColor3 = Color3.fromRGB(0, 90, 0)
-    else
-        autofarm.stop()
-        btnFarm.Text = "AUTOFARM: OFF"
-        btnFarm.BackgroundColor3 = Color3.fromRGB(40, 40, 90)
-    end
-end)
-
-btnKick.MouseButton1Click:Connect(function()
-    if btnKick.Text == "ANTIKICK: ON" then
-        cfg.antikick.enabled = false
-        btnKick.Text = "ANTIKICK: OFF"
-        btnKick.BackgroundColor3 = Color3.fromRGB(90, 0, 0)
-    else
-        cfg.antikick.enabled = true
-        btnKick.Text = "ANTIKICK: ON"
-        btnKick.BackgroundColor3 = Color3.fromRGB(40, 40, 90)
-    end
-end)
-
-btnSpeed.MouseButton1Click:Connect(function()
-    if btnSpeed.Text == "SPEED: ON" then
-        cfg.movement.enabled = false
-        btnSpeed.Text = "SPEED: OFF"
-        btnSpeed.BackgroundColor3 = Color3.fromRGB(90, 0, 0)
-    else
-        cfg.movement.enabled = true
-        speed.apply()
-        btnSpeed.Text = "SPEED: ON"
-        btnSpeed.BackgroundColor3 = Color3.fromRGB(40, 40, 90)
-    end
-end)
-
-btnRejoin.MouseButton1Click:Connect(function()
-    if btnRejoin.Text == "AUTOREJOIN: ON" then
-        cfg.autorejoin.enabled = false
-        btnRejoin.Text = "AUTOREJOIN: OFF"
-        btnRejoin.BackgroundColor3 = Color3.fromRGB(90, 0, 0)
-    else
-        cfg.autorejoin.enabled = true
-        btnRejoin.Text = "AUTOREJOIN: ON"
-        btnRejoin.BackgroundColor3 = Color3.fromRGB(40, 40, 90)
-    end
-end)
+status.TextXAlignment = Enum.TextXAlignment.Left
+status.Parent = panel
 
 task.spawn(function()
     while task.wait(0.5) do
-        local s = autofarm.status()
-        if s.running then
-            status.Text = string.format("farm: %d/%d", s.stage, s.total)
-        else
-            status.Text = "idle"
-        end
+        local list = Checkpoint.scan()
+        status.Text = string.format("checkpoints: %d", #list)
     end
 end)
 
 task.spawn(function()
     task.wait(0.5)
-    evade.runEvade()
-    antikick.hookKick()
-    antikick.watch()
-    speed.watch()
-    speed.apply()
-    autorejoin.watch()
+    Evade.run()
+    Anti.hookKick()
+    Anti.watch()
+    Anti.antiAFK()
+    Movement.applySpeed()
+    Avatar.watch()
 end)
 
 print("[VEL] loaded — AVEL build, ollie bench")
