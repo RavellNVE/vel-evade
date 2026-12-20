@@ -467,7 +467,7 @@ local function makeGui()
     title.Size = UDim2.new(1, -20, 0, 24)
     title.Position = UDim2.new(0, 14, 0, 4)
     title.BackgroundTransparency = 1
-    title.Text = "VEL // AVEL"
+    title.Text = "AVEL"
     title.TextColor3 = Color3.fromRGB(235, 235, 240)
     title.Font = Enum.Font.GothamMedium
     title.TextSize = 15
@@ -477,7 +477,7 @@ local function makeGui()
     sub.Size = UDim2.new(1, -20, 0, 14)
     sub.Position = UDim2.new(0, 14, 0, 26)
     sub.BackgroundTransparency = 1
-    sub.Text = "bench build"
+    sub.Text = "rvl build"
     sub.TextColor3 = Color3.fromRGB(120, 120, 130)
     sub.Font = Enum.Font.Code
     sub.TextSize = 10
@@ -542,6 +542,220 @@ local function makeGui()
             knob.Size = UDim2.new(0, 16, 0, 16)
             knob.Position = UDim2.new(0, 2, 0.5, -8)
             knob.BackgroundColor3 = Color3.fromRGB(240, 240, 245)
+local function makeGui()
+    local gui = Instance.new("ScreenGui")
+    gui.Name = "VEL_UI"
+    gui.ResetOnSpawn = false
+    gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+    gui.Parent = lp:WaitForChild("PlayerGui")
+
+    local panel = Instance.new("Frame")
+    panel.Size = UDim2.new(0, 330, 0, 520)
+    panel.Position = UDim2.new(0, 20, 0, 60)
+    panel.BackgroundColor3 = Color3.fromRGB(14, 14, 18)
+    panel.BackgroundTransparency = 0.06
+    panel.BorderSizePixel = 0
+    panel.Parent = gui
+    local pc = Instance.new("UICorner") pc.CornerRadius = UDim.new(0, 10) pc.Parent = panel
+    local ps = Instance.new("UIStroke") ps.Color = Color3.fromRGB(40, 40, 50) ps.Thickness = 1 ps.Parent = panel
+
+    local header = Instance.new("Frame")
+    header.Size = UDim2.new(1, 0, 0, 46)
+    header.BackgroundTransparency = 1
+    header.Parent = panel
+    local title = Instance.new("TextLabel")
+    title.Size = UDim2.new(1, -20, 0, 24)
+    title.Position = UDim2.new(0, 14, 0, 4)
+    title.BackgroundTransparency = 1
+    title.Text = "AVEL"
+    title.TextColor3 = Color3.fromRGB(235, 235, 240)
+    title.Font = Enum.Font.GothamMedium
+    title.TextSize = 15
+    title.TextXAlignment = Enum.TextXAlignment.Left
+    title.Parent = header
+    local sub = Instance.new("TextLabel")
+    sub.Size = UDim2.new(1, -20, 0, 14)
+    sub.Position = UDim2.new(0, 14, 0, 26)
+    sub.BackgroundTransparency = 1
+    sub.Text = "rvl build"
+    sub.TextColor3 = Color3.fromRGB(120, 120, 130)
+    sub.Font = Enum.Font.Code
+    sub.TextSize = 10
+    sub.TextXAlignment = Enum.TextXAlignment.Left
+    sub.Parent = header
+
+    local div = Instance.new("Frame")
+    div.Size = UDim2.new(1, -28, 0, 1)
+    div.Position = UDim2.new(0, 14, 0, 46)
+    div.BackgroundColor3 = Color3.fromRGB(38, 38, 48)
+    div.BorderSizePixel = 0
+    div.Parent = panel
+
+    local scroll = Instance.new("ScrollingFrame")
+    scroll.Size = UDim2.new(1, -28, 1, -84)
+    scroll.Position = UDim2.new(0, 14, 0, 56)
+    scroll.BackgroundTransparency = 1
+    scroll.BorderSizePixel = 0
+    scroll.ScrollBarThickness = 3
+    scroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+    scroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+    scroll.ScrollingDirection = Enum.ScrollingDirection.Y
+    scroll.Parent = panel
+
+    local layout = Instance.new("UIListLayout")
+    layout.SortOrder = Enum.SortOrder.LayoutOrder
+    layout.Padding = UDim.new(0, 4)
+    layout.Parent = scroll
+
+    local function row(text, kind)
+        local r = Instance.new("Frame")
+        r.Size = UDim2.new(1, -6, 0, 32)
+        r.BackgroundColor3 = Color3.fromRGB(20, 20, 26)
+        r.BackgroundTransparency = 0.25
+        r.BorderSizePixel = 0
+        r.Parent = scroll
+        local rc = Instance.new("UICorner") rc.CornerRadius = UDim.new(0, 6) rc.Parent = r
+        local lbl = Instance.new("TextLabel")
+        lbl.Size = UDim2.new(1, -90, 1, 0)
+        lbl.Position = UDim2.new(0, 12, 0, 0)
+        lbl.BackgroundTransparency = 1
+        lbl.Text = text
+        lbl.TextColor3 = Color3.fromRGB(220, 220, 228)
+        lbl.Font = Enum.Font.Gotham
+        lbl.TextSize = 12
+        lbl.TextXAlignment = Enum.TextXAlignment.Left
+        lbl.Parent = r
+
+        if kind == "toggle" then
+            local sw = Instance.new("TextButton")
+            sw.Size = UDim2.new(0, 40, 0, 20)
+            sw.Position = UDim2.new(1, -50, 0.5, -10)
+            sw.BackgroundColor3 = Color3.fromRGB(60, 60, 70)
+            sw.Text = ""
+            sw.AutoButtonColor = false
+            sw.Parent = r
+            local swc = Instance.new("UICorner") swc.CornerRadius = UDim.new(1, 0) swc.Parent = sw
+            local knob = Instance.new("Frame")
+            knob.Size = UDim2.new(0, 16, 0, 16)
+            knob.Position = UDim2.new(0, 2, 0.5, -8)
+            knob.BackgroundColor3 = Color3.fromRGB(240, 240, 245)
+            knob.BorderSizePixel = 0
+            knob.Parent = sw
+            local kc = Instance.new("UICorner") kc.CornerRadius = UDim.new(1, 0) kc.Parent = knob
+local function makeGui()
+    local gui = Instance.new("ScreenGui")
+    gui.Name = "VEL_UI"
+    gui.ResetOnSpawn = false
+    gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+    gui.Parent = lp:WaitForChild("PlayerGui")
+
+    local panel = Instance.new("Frame")
+    panel.Name = "Panel"
+    panel.Size = UDim2.new(0, 330, 0, 520)
+    panel.Position = UDim2.new(0, 20, 0, 60)
+    panel.BackgroundColor3 = Color3.fromRGB(14, 14, 18)
+    panel.BackgroundTransparency = 0.06
+    panel.BorderSizePixel = 0
+    panel.Visible = true
+    panel.Parent = gui
+    local pc = Instance.new("UICorner") pc.CornerRadius = UDim.new(0, 10) pc.Parent = panel
+    local ps = Instance.new("UIStroke") ps.Color = Color3.fromRGB(40, 40, 50) ps.Thickness = 1 ps.Parent = panel
+
+    local header = Instance.new("Frame")
+    header.Size = UDim2.new(1, 0, 0, 46)
+    header.BackgroundTransparency = 1
+    header.Parent = panel
+
+    local title = Instance.new("TextLabel")
+    title.Size = UDim2.new(1, -60, 0, 24)
+    title.Position = UDim2.new(0, 14, 0, 4)
+    title.BackgroundTransparency = 1
+    title.Text = "AVEL"
+    title.TextColor3 = Color3.fromRGB(235, 235, 240)
+    title.Font = Enum.Font.GothamMedium
+    title.TextSize = 15
+    title.TextXAlignment = Enum.TextXAlignment.Left
+    title.Parent = header
+
+    local sub = Instance.new("TextLabel")
+    sub.Size = UDim2.new(1, -60, 0, 14)
+    sub.Position = UDim2.new(0, 14, 0, 26)
+    sub.BackgroundTransparency = 1
+    sub.Text = "bench build"
+    sub.TextColor3 = Color3.fromRGB(120, 120, 130)
+    sub.Font = Enum.Font.Code
+    sub.TextSize = 10
+    sub.TextXAlignment = Enum.TextXAlignment.Left
+    sub.Parent = header
+
+    -- tombol tutup di pojok kanan header
+    local closeBtn = Instance.new("TextButton")
+    closeBtn.Size = UDim2.new(0, 26, 0, 26)
+    closeBtn.Position = UDim2.new(1, -36, 0, 10)
+    closeBtn.BackgroundColor3 = Color3.fromRGB(28, 28, 36)
+    closeBtn.Text = "−"
+    closeBtn.TextColor3 = Color3.fromRGB(220, 220, 230)
+    closeBtn.Font = Enum.Font.GothamBold
+    closeBtn.TextSize = 18
+    closeBtn.AutoButtonColor = true
+    closeBtn.Parent = header
+    local cbc = Instance.new("UICorner") cbc.CornerRadius = UDim.new(0, 6) cbc.Parent = closeBtn
+
+    local div = Instance.new("Frame")
+    div.Size = UDim2.new(1, -28, 0, 1)
+    div.Position = UDim2.new(0, 14, 0, 46)
+    div.BackgroundColor3 = Color3.fromRGB(38, 38, 48)
+    div.BorderSizePixel = 0
+    div.Parent = panel
+
+    local scroll = Instance.new("ScrollingFrame")
+    scroll.Size = UDim2.new(1, -28, 1, -84)
+    scroll.Position = UDim2.new(0, 14, 0, 56)
+    scroll.BackgroundTransparency = 1
+    scroll.BorderSizePixel = 0
+    scroll.ScrollBarThickness = 3
+    scroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+    scroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+    scroll.ScrollingDirection = Enum.ScrollingDirection.Y
+    scroll.Parent = panel
+
+    local layout = Instance.new("UIListLayout")
+    layout.SortOrder = Enum.SortOrder.LayoutOrder
+    layout.Padding = UDim.new(0, 4)
+    layout.Parent = scroll
+
+    local function row(text, kind)
+        local r = Instance.new("Frame")
+        r.Size = UDim2.new(1, -6, 0, 32)
+        r.BackgroundColor3 = Color3.fromRGB(20, 20, 26)
+        r.BackgroundTransparency = 0.25
+        r.BorderSizePixel = 0
+        r.Parent = scroll
+        local rc = Instance.new("UICorner") rc.CornerRadius = UDim.new(0, 6) rc.Parent = r
+        local lbl = Instance.new("TextLabel")
+        lbl.Size = UDim2.new(1, -90, 1, 0)
+        lbl.Position = UDim2.new(0, 12, 0, 0)
+        lbl.BackgroundTransparency = 1
+        lbl.Text = text
+        lbl.TextColor3 = Color3.fromRGB(220, 220, 228)
+        lbl.Font = Enum.Font.Gotham
+        lbl.TextSize = 12
+        lbl.TextXAlignment = Enum.TextXAlignment.Left
+        lbl.Parent = r
+
+        if kind == "toggle" then
+            local sw = Instance.new("TextButton")
+            sw.Size = UDim2.new(0, 40, 0, 20)
+            sw.Position = UDim2.new(1, -50, 0.5, -10)
+            sw.BackgroundColor3 = Color3.fromRGB(60, 60, 70)
+            sw.Text = ""
+            sw.AutoButtonColor = false
+            sw.Parent = r
+            local swc = Instance.new("UICorner") swc.CornerRadius = UDim.new(1, 0) swc.Parent = sw
+            local knob = Instance.new("Frame")
+            knob.Size = UDim2.new(0, 16, 0, 16)
+            knob.Position = UDim2.new(0, 2, 0.5, -8)
+            knob.BackgroundColor3 = Color3.fromRGB(240, 240, 245)
             knob.BorderSizePixel = 0
             knob.Parent = sw
             local kc = Instance.new("UICorner") kc.CornerRadius = UDim.new(1, 0) kc.Parent = knob
@@ -575,8 +789,58 @@ local function makeGui()
         end
     end
 
-    return { gui = gui, panel = panel, row = row }
-end
+    -- tombol bulat melayang buat buka lagi
+    local openBtn = Instance.new("TextButton")
+    openBtn.Name = "OpenBtn"
+    openBtn.Size = UDim2.new(0, 44, 0, 44)
+    openBtn.Position = UDim2.new(0, 20, 0, 60)
+    openBtn.BackgroundColor3 = Color3.fromRGB(14, 14, 18)
+    openBtn.Text = "VEL"
+    openBtn.TextColor3 = Color3.fromRGB(0, 255, 180)
+    openBtn.Font = Enum.Font.GothamBold
+    openBtn.TextSize = 12
+    openBtn.Visible = false
+    openBtn.Active = true
+    openBtn.Parent = gui
+    local obc = Instance.new("UICorner") obc.CornerRadius = UDim.new(1, 0) obc.Parent = openBtn
+    local obs = Instance.new("UIStroke") obs.Color = Color3.fromRGB(0, 200, 140) obs.Thickness = 1 obs.Parent = openBtn
+
+    -- logic buka/tutup
+    closeBtn.MouseButton1Click:Connect(function()
+        panel.Visible = false
+        openBtn.Visible = true
+    end)
+    openBtn.MouseButton1Click:Connect(function()
+        panel.Visible = true
+        openBtn.Visible = false
+    end)
+
+    -- bisa drag panel lewat header
+    local dragging, dragInput, dragStart, startPos
+    header.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1
+        or input.UserInputType == Enum.UserInputType.Touch then
+            dragging = true
+            dragStart = input.Position
+            startPos = panel.Position
+            input.Changed:Connect(function()
+                if input.UserInputState == Enum.UserInputState.End then
+                    dragging = false
+                end
+            end)
+        end
+    end)
+    header.InputChanged:Connect(function(input)
+        if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement
+        or input.UserInputType == Enum.UserInputType.Touch) then
+            local delta = input.Position - dragStart
+            panel.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X,
+                startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+        end
+    end)
+
+    return { gui = gui, panel = panel, row = row, openBtn = openBtn, closeBtn = closeBtn }
+                        end
 
 -- ================= BOOT =================
 local ui = makeGui()
