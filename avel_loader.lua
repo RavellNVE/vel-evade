@@ -1,10 +1,13 @@
 -- VEL_Full_Loader.lua — AVEL build, ollie bench
--- Delta-safe: grid 2 kolom, no ScrollingFrame, drag panel + drag tombol VEL
+-- full bypass + checkpoint + movement + esp + avatar + delta-safe grid gui
 
 local cfg = {
-    teleport_delay = 0.15,
+    teleport_delay = 0.12,
+    teleport_step = 18,          -- stud per step (biar ga dianggap teleport instan)
+    teleport_step_wait = 0.03,
     movement = { walk = 32, jump = 80, hip = 2 },
     fly_speed = 60,
+    autorejoin = { enabled = true, delay = 4, max = 8 },
     korblox_mesh = "rbxassetid://9021806673",
     headless_mesh = "rbxassetid://11159455425",
 }
@@ -12,6 +15,7 @@ local cfg = {
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UIS = game:GetService("UserInputService")
+local TS = game:GetService("TeleportService")
 local lp = Players.LocalPlayer
 
 -- ================= CHECKPOINT =================
@@ -41,12 +45,31 @@ local function scanCheckpoints()
     return list
 end
 
-local function teleportTo(part)
-    if not part or not part.Parent then return false end
+local function teleportStepped(targetPos)
     local hrp = lp.Character and lp.Character:FindFirstChild("HumanoidRootPart")
     if not hrp then return false end
-    hrp.CFrame = CFrame.new(part.Position + Vector3.new(0, 3, 0))
+    local cur = hrp.Position
+    local diff = targetPos - cur
+    local dist = diff.Magnitude
+    local step = cfg.teleport_step
+    if dist < 1 then
+        hrp.CFrame = CFrame.new(targetPos + Vector3.new(0, 3, 0))
+        return true
+    end
+    local steps = math.ceil(dist / step)
+    local dir = diff.Unit
+    for i = 1, steps do
+        if not hrp or not hrp.Parent then return false end
+        local pos = cur + dir * math.min(step * i, dist)
+        hrp.CFrame = CFrame.new(pos + Vector3.new(0, 3, 0))
+        task.wait(cfg.teleport_step_wait)
+    end
     return true
+end
+
+local function teleportTo(part)
+    if not part or not part.Parent then return false end
+    return teleportStepped(part.Position)
 end
 
 local function teleportAll()
@@ -79,36 +102,114 @@ local function debugScan()
     for i = 1, math.min(#hits, 30) do print(i, hits[i]) end
 end
 
--- ================= EVADE =================
-local function runEvade()
+-- ================= EVADE / BYPASS =================
+local hookedState = false
+local hookedSpeed = false
+local clearedConns = false
+local hookedRemotes = {}
+
+local function clearFlags()
+    pcall(function()
+        for _, v in pairs(getgenv() or {}) do
+            if type(v) == "table" and rawget(v, "_flags") then rawset(v, "_flags", {}) end
+        end
+    end)
+end
+
+local function clearACConnections()
+    if clearedConns then return end
+    clearedConns = true
+    local char = lp.Character
+    local hum = char and char:FindFirstChild("Humanoid")
+    if hum and getconnections then
+        for _, ev in ipairs({hum.HealthChanged, hum.StateChanged, hum.Died}) do
+            pcall(function()
+                for _, c in getconnections(ev) do
+                    if c.Function then c:Disconnect() end
+                end
+            end)
+        end
+    end
+end
+
+local function hookHumanoidState()
+    if hookedState then return end
+    local char = lp.Character
+    local hum = char and char:FindFirstChild("Humanoid")
+    if not hum then return end
+    hookedState = true
+    pcall(function()
+        local old
+        old = hookfunction(hum.ChangeState, function(self, state)
+            if state == Enum.HumanoidStateType.Jumping or state == Enum.HumanoidStateType.Freefall then
+                return old(self, Enum.HumanoidStateType.Running)
+            end
+            return old(self, state)
+        end)
+    end)
+end
+
+local function spoofSpeedGetter()
+    if hookedSpeed then return end
     local char = lp.Character
     local hum = char and char:FindFirstChild("Humanoid")
     local hrp = char and char:FindFirstChild("HumanoidRootPart")
-    if hum then
-        pcall(function()
-            local old
-            old = hookfunction(hum.ChangeState, function(self, state)
-                if state == Enum.HumanoidStateType.Jumping or state == Enum.HumanoidStateType.Freefall then
-                    return old(self, Enum.HumanoidStateType.Running)
-                end
-                return old(self, state)
-            end)
-        end)
-    end
-    if hrp then
-        pcall(function()
-            local mt = getrawmetatable(hrp)
-            if mt and setreadonly then setreadonly(mt, false) end
-            if mt then
-                local old = mt.__index
-                mt.__index = function(self, k)
-                    if k == "Velocity" or k == "AssemblyLinearVelocity" then return Vector3.new(0,0,0) end
-                    return old(self, k)
+    if not hum or not hrp then return end
+    hookedSpeed = true
+    pcall(function()
+        local mt = getrawmetatable(hum)
+        if mt and setreadonly then setreadonly(mt, false) end
+        if mt then
+            local old = mt.__index
+            mt.__index = function(self, k)
+                if k == "WalkSpeed" or k == "JumpPower" then return 16 end
+                return old(self, k)
+            end
+        end
+        if setreadonly then setreadonly(mt, true) end
+    end)
+    pcall(function()
+        local mt = getrawmetatable(hrp)
+        if mt and setreadonly then setreadonly(mt, false) end
+        if mt then
+            local old = mt.__index
+            mt.__index = function(self, k)
+                if k == "Velocity" or k == "AssemblyLinearVelocity" then return Vector3.new(0,0,0) end
+                return old(self, k)
+            end
+        end
+        if setreadonly then setreadonly(mt, true) end
+    end)
+end
+
+local function hookKickRemotes()
+    local containers = { game:GetService("ReplicatedStorage"), game:GetService("ReplicatedFirst") }
+    for _, container in ipairs(containers) do
+        for _, obj in ipairs(container:GetDescendants()) do
+            if (obj:IsA("RemoteEvent") or obj:IsA("RemoteFunction")) and not hookedRemotes[obj] then
+                local n = obj.Name:lower()
+                if n:find("kick") or n:find("ban") or n:find("remove") or n:find("kickplayer") then
+                    hookedRemotes[obj] = true
+                    pcall(function()
+                        if obj:IsA("RemoteEvent") then
+                            local old = hookfunction(obj.FireServer, function(self, ...)
+                                warn("[VEL] blocked remote kick:", obj:GetFullName())
+                                return nil
+                            end)
+                        end
+                    end)
                 end
             end
-            if setreadonly then setreadonly(mt, true) end
-        end)
+        end
     end
+end
+
+local function runEvade()
+    clearFlags()
+    clearACConnections()
+    hookHumanoidState()
+    spoofSpeedGetter()
+    hookKickRemotes()
 end
 
 -- ================= MOVEMENT =================
@@ -179,10 +280,27 @@ local function setFly(v)
     end
 end
 
--- ================= ANTI / ESP / AVATAR =================
+-- ================= ANTI =================
+local rejoinAttempts = 0
+
 local function hookKick()
     pcall(function()
         hookfunction(lp.Kick, function() warn("[VEL] kick blocked") return nil end)
+    end)
+end
+
+local function doRejoin()
+    if not cfg.autorejoin.enabled then return end
+    if rejoinAttempts >= cfg.autorejoin.max then return end
+    rejoinAttempts += 1
+    task.wait(cfg.autorejoin.delay)
+    pcall(function() TS:Teleport(game.PlaceId, lp) end)
+end
+
+local function watchRejoin()
+    lp.OnTeleport:Connect(doRejoin)
+    Players.PlayerRemoving:Connect(function(p)
+        if p == lp then doRejoin() end
     end)
 end
 
@@ -196,6 +314,7 @@ local function antiAFK()
     end)
 end
 
+-- ================= ESP =================
 local espConn
 local function toggleESP(v)
     if v then
@@ -231,6 +350,7 @@ local function toggleESP(v)
     end
 end
 
+-- ================= AVATAR =================
 local function setKorblox(v)
     local char = lp.Character
     if not char then return end
@@ -268,6 +388,16 @@ local function setHeadless(v)
         head.Transparency = 0
     end
 end
+
+-- re-apply bypass pas respawn
+lp.CharacterAdded:Connect(function()
+    task.wait(0.4)
+    hookedState = false
+    hookedSpeed = false
+    clearedConns = false
+    pcall(runEvade)
+    pcall(applySpeed)
+end)
 
 -- ================= DRAG HELPER =================
 local function makeDraggable(target, handle)
@@ -358,7 +488,7 @@ div.Parent = panel
 local items = {
     { label = "Teleport CP",   kind = "button", fn = function() task.spawn(teleportAll) end },
     { label = "Scan CP",       kind = "button", fn = function() debugScan() end },
-    { label = "Evade",         kind = "toggle", on = function(v) if v then runEvade() end end },
+    { label = "Evade",         kind = "toggle", default = true, on = function(v) if v then runEvade() end end },
     { label = "Speed",         kind = "toggle", default = true, on = function(v)
         if v then applySpeed() else
             local hum = lp.Character and lp.Character:FindFirstChild("Humanoid")
@@ -371,6 +501,7 @@ local items = {
     { label = "Anti AFK",      kind = "toggle", default = true, on = function() antiAFK() end },
     { label = "ESP",           kind = "toggle", on = function(v) toggleESP(v) end },
     { label = "Antikick",      kind = "toggle", default = true, on = function(v) if v then hookKick() end end },
+    { label = "Autorejoin",    kind = "toggle", default = true, on = function(v) cfg.autorejoin.enabled = v end },
     { label = "Korblox",       kind = "toggle", on = function(v) setKorblox(v) end },
     { label = "Headless",      kind = "toggle", on = function(v) setHeadless(v) end },
 }
@@ -457,7 +588,6 @@ openBtn.Parent = gui
 local obc = Instance.new("UICorner") obc.CornerRadius = UDim.new(1, 0) obc.Parent = openBtn
 local obs = Instance.new("UIStroke") obs.Color = Color3.fromRGB(0, 200, 140) obs.Parent = openBtn
 
--- drag aktif: panel lewat title, tombol bulat lewat dirinya sendiri
 makeDraggable(panel, title)
 makeDraggable(openBtn)
 
@@ -492,6 +622,7 @@ task.spawn(function()
     task.wait(0.5)
     pcall(runEvade)
     pcall(hookKick)
+    pcall(watchRejoin)
     pcall(antiAFK)
     pcall(applySpeed)
 end)
