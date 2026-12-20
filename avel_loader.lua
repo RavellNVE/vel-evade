@@ -622,77 +622,114 @@ end
 local ui = makeGui()
 local row = ui.row
 
-local rTp = row("Teleport Checkpoint", "button")
-rTp._onClick = function()
-    task.spawn(function() Checkpoint.teleportNext() end)
+local function safeRow(text, kind)
+    local ok, res = pcall(row, text, kind)
+    if not ok then
+        warn("[VEL] row error:", text, res)
+        return nil
+    end
+    return res
 end
 
-local rScan = row("Scan Checkpoints", "button")
-rScan._onClick = function()
-    Checkpoint.debugScan()
-end
-
-local rTpNext = row("Teleport Next CP", "button")
-rTpNext._onClick = function()
-    task.spawn(function()
-        local list = Checkpoint.scan()
-        if #list > 0 then
-            for _, p in ipairs(list) do
-                Checkpoint.teleportTo(p)
-                task.wait(cfg.teleport_delay)
-            end
-        end
-    end)
-end
-
-local rEvade = row("Evade", "toggle")
-rEvade._onToggle = function(v) if v then Evade.run() end end
-rEvade.SetToggle(true)
-
-local rSpeed = row("Speed / Jump", "toggle")
-rSpeed._onToggle = function(v)
-    if v then Movement.applySpeed()
-    else
-        local hum = lp.Character and lp.Character:FindFirstChild("Humanoid")
-        if hum then hum.WalkSpeed = 16 hum.JumpPower = 50 end
+local rTp = safeRow("Teleport Checkpoint", "button")
+if rTp then
+    rTp._onClick = function()
+        task.spawn(function() Checkpoint.teleportNext() end)
     end
 end
-rSpeed.SetToggle(true)
 
-local rFly = row("Fly", "toggle")
-rFly._onToggle = function(v) Movement.setFly(v) end
-
-local rNoclip = row("Noclip", "toggle")
-rNoclip._onToggle = function(v) Movement.setNoclip(v) end
-
-local rInfJump = row("Infinite Jump", "toggle")
-rInfJump._onToggle = function(v) Movement.setInfJump(v) end
-
-local rAntiAFK = row("Anti AFK", "toggle")
-rAntiAFK._onToggle = function(v) if v then Anti.antiAFK() end end
-rAntiAFK.SetToggle(true)
-
-local rESP = row("ESP Player", "toggle")
-rESP._onToggle = function(v) ESP.toggle(v) end
-
-local rKick = row("Antikick", "toggle")
-rKick._onToggle = function(v) cfg.antikick = v if v then Anti.hookKick() end end
-rKick.SetToggle(true)
-
-local rRejoin = row("Autorejoin", "toggle")
-rRejoin._onToggle = function(v) cfg.autorejoin.enabled = v end
-rRejoin.SetToggle(true)
-
-local rKorblox = row("Korblox", "toggle")
-rKorblox._onToggle = function(v)
-    cfg.korblox = v
-    Avatar.setKorblox(v)
+local rScan = safeRow("Scan Checkpoints", "button")
+if rScan then
+    rScan._onClick = function()
+        Checkpoint.debugScan()
+    end
 end
 
-local rHeadless = row("Headless", "toggle")
-rHeadless._onToggle = function(v)
-    cfg.headless = v
-    Avatar.setHeadless(v)
+local rTpNext = safeRow("Teleport Next CP", "button")
+if rTpNext then
+    rTpNext._onClick = function()
+        task.spawn(function()
+            local list = Checkpoint.scan()
+            if #list > 0 then
+                for _, p in ipairs(list) do
+                    Checkpoint.teleportTo(p)
+                    task.wait(cfg.teleport_delay)
+                end
+            end
+        end)
+    end
+end
+
+local rEvade = safeRow("Evade", "toggle")
+if rEvade then
+    rEvade._onToggle = function(v) if v then Evade.run() end end
+    rEvade.SetToggle(true)
+end
+
+local rSpeed = safeRow("Speed / Jump", "toggle")
+if rSpeed then
+    rSpeed._onToggle = function(v)
+        if v then Movement.applySpeed()
+        else
+            local hum = lp.Character and lp.Character:FindFirstChild("Humanoid")
+            if hum then hum.WalkSpeed = 16 hum.JumpPower = 50 end
+        end
+    end
+    rSpeed.SetToggle(true)
+end
+
+local rFly = safeRow("Fly", "toggle")
+if rFly then
+    rFly._onToggle = function(v) Movement.setFly(v) end
+end
+
+local rNoclip = safeRow("Noclip", "toggle")
+if rNoclip then
+    rNoclip._onToggle = function(v) Movement.setNoclip(v) end
+end
+
+local rInfJump = safeRow("Infinite Jump", "toggle")
+if rInfJump then
+    rInfJump._onToggle = function(v) Movement.setInfJump(v) end
+end
+
+local rAntiAFK = safeRow("Anti AFK", "toggle")
+if rAntiAFK then
+    rAntiAFK._onToggle = function(v) if v then Anti.antiAFK() end end
+    rAntiAFK.SetToggle(true)
+end
+
+local rESP = safeRow("ESP Player", "toggle")
+if rESP then
+    rESP._onToggle = function(v) ESP.toggle(v) end
+end
+
+local rKick = safeRow("Antikick", "toggle")
+if rKick then
+    rKick._onToggle = function(v) cfg.antikick = v if v then Anti.hookKick() end end
+    rKick.SetToggle(true)
+end
+
+local rRejoin = safeRow("Autorejoin", "toggle")
+if rRejoin then
+    rRejoin._onToggle = function(v) cfg.autorejoin.enabled = v end
+    rRejoin.SetToggle(true)
+end
+
+local rKorblox = safeRow("Korblox", "toggle")
+if rKorblox then
+    rKorblox._onToggle = function(v)
+        cfg.korblox = v
+        Avatar.setKorblox(v)
+    end
+end
+
+local rHeadless = safeRow("Headless", "toggle")
+if rHeadless then
+    rHeadless._onToggle = function(v)
+        cfg.headless = v
+        Avatar.setHeadless(v)
+    end
 end
 
 local status = Instance.new("TextLabel")
@@ -708,19 +745,23 @@ status.Parent = ui.panel
 
 task.spawn(function()
     while task.wait(0.5) do
-        local list = Checkpoint.scan()
-        status.Text = string.format("checkpoints: %d", #list)
+        local ok, list = pcall(Checkpoint.scan)
+        if ok then
+            status.Text = string.format("checkpoints: %d", #list)
+        else
+            status.Text = "scan error"
+        end
     end
 end)
 
 task.spawn(function()
     task.wait(0.5)
-    Evade.run()
-    Anti.hookKick()
-    Anti.watch()
-    Anti.antiAFK()
-    Movement.applySpeed()
-    Avatar.watch()
+    pcall(Evade.run)
+    pcall(Anti.hookKick)
+    pcall(Anti.watch)
+    pcall(Anti.antiAFK)
+    pcall(Movement.applySpeed)
+    pcall(Avatar.watch)
 end)
 
 print("[VEL] loaded — AVEL build, ollie bench")
