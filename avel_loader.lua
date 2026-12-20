@@ -1,5 +1,6 @@
 -- VEL_Full_Loader.lua — AVEL build, ollie bench
 -- hub gui + full bypass + checkpoint + movement + combat + visual + unlock all visual + auto win + farm + misc
+-- patch: unlockAll ga reparent accessory, korblox/headless aman
 
 local cfg = {
     teleport_delay = 0.12,
@@ -729,6 +730,7 @@ local function setKorblox(v)
     local foot = char:FindFirstChild("Right Foot") or char:FindFirstChild("RightFoot")
 
     if v then
+        char:SetAttribute("VEL_AvatarLocked", true)
         if not korbloxSaved then
             korbloxSaved = { parts = {}, footTrans = foot and foot.Transparency or nil }
             for _, p in ipairs(legParts) do
@@ -792,6 +794,7 @@ local function setKorblox(v)
             end
             if foot then foot.Transparency = 0 end
         end
+        if not cfg.headless then char:SetAttribute("VEL_AvatarLocked", nil) end
     end
 end
 
@@ -801,6 +804,7 @@ local function setHeadless(v)
     local head = char:FindFirstChild("Head")
     if not head then return end
     if v then
+        char:SetAttribute("VEL_AvatarLocked", true)
         if not headlessSaved then
             headlessSaved = { headTrans = head.Transparency, hidden = {}, faces = {} }
             for _, d in ipairs(char:GetDescendants()) do
@@ -845,12 +849,8 @@ local function setHeadless(v)
             end
             local mesh = head:FindFirstChild("VEL_HeadlessMesh")
             if mesh then mesh:Destroy() end
-            headlessSaved = nil
-        else
-            head.Transparency = 0
-            local mesh = head:FindFirstChild("VEL_HeadlessMesh")
-            if mesh then mesh:Destroy() end
         end
+        if not cfg.korblox then char:SetAttribute("VEL_AvatarLocked", nil) end
     end
 end
 
@@ -859,7 +859,6 @@ local unlockState = {
     active = false,
     savedAttrs = {},
     savedAnims = {},
-    savedAccessories = {},
     savedLights = {},
     loopThread = nil,
 }
@@ -886,6 +885,7 @@ end
 
 local function unlockContainerVisual(root)
     if not root then return end
+    local avatarLocked = lp.Character and lp.Character:GetAttribute("VEL_AvatarLocked")
     for _, d in ipairs(root:GetDescendants()) do
         if d:IsA("Animation") then
             unlockState.savedAnims[d] = d.Disabled
@@ -914,13 +914,7 @@ local function unlockContainerVisual(root)
                 pcall(function() d:SetAttribute(attr, newVal) end)
             end
         end
-        if (d:IsA("Accessory") or d:IsA("Accoutrement")) and lp.Character then
-            if d.Parent ~= lp.Character then
-                unlockState.savedAccessories[d] = unlockState.savedAccessories[d] or d.Parent
-                pcall(function() d.Parent = lp.Character end)
-            end
-        end
-        if d:IsA("Light") or d:IsA("Decal") or d:IsA("Texture") then
+        if not avatarLocked and (d:IsA("Light") or d:IsA("Decal") or d:IsA("Texture")) then
             if unlockState.savedLights[d] == nil then
                 unlockState.savedLights[d] = d:IsA("Light") and d.Enabled or d.Transparency
             end
@@ -1010,11 +1004,6 @@ local function revertUnlockAllVisual()
         if d and d.Parent then pcall(function() d.Disabled = val end) end
     end
     unlockState.savedAnims = {}
-
-    for d, parent in pairs(unlockState.savedAccessories) do
-        if d and d.Parent and parent then pcall(function() d.Parent = parent end) end
-    end
-    unlockState.savedAccessories = {}
 
     for d, val in pairs(unlockState.savedLights) do
         if d and d.Parent then
