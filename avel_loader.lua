@@ -1,5 +1,5 @@
 -- VEL_Full_Loader.lua — AVEL build, ollie bench
--- single file, paste di executor / loadstring raw github.
+-- single file, checkpoint + teleport + evade + movement + anti + esp + avatar + gui
 
 local cfg = {
     teleport_delay = 0.15,
@@ -351,23 +351,11 @@ end
 -- ================= AVATAR =================
 local Avatar = {}
 
-local function getCharParts()
-    local char = lp.Character
-    if not char then return nil end
-    return char, char:FindFirstChild("Head"), char:FindFirstChild("Right Leg"), char:FindFirstChild("Right Foot")
-end
-
 function Avatar.setKorblox(v)
     local char = lp.Character
     if not char then return end
     local rightLegNames = { "Right Leg", "RightUpperLeg", "RightLowerLeg" }
-    local rightLeg, rightFoot
-
-    for _, n in ipairs(rightLegNames) do
-        local p = char:FindFirstChild(n)
-        if p then rightLeg = rightLeg or p end
-    end
-    rightFoot = char:FindFirstChild("Right Foot") or char:FindFirstChild("RightFoot")
+    local rightFoot = char:FindFirstChild("Right Foot") or char:FindFirstChild("RightFoot")
 
     if v then
         for _, d in ipairs(char:GetDescendants()) do
@@ -450,206 +438,6 @@ local function makeGui()
     gui.Parent = lp:WaitForChild("PlayerGui")
 
     local panel = Instance.new("Frame")
-    panel.Size = UDim2.new(0, 330, 0, 510)
-    panel.Position = UDim2.new(0, 20, 0, 60)
-    panel.BackgroundColor3 = Color3.fromRGB(14, 14, 18)
-    panel.BackgroundTransparency = 0.06
-    panel.BorderSizePixel = 0
-    panel.Parent = gui
-    local pc = Instance.new("UICorner") pc.CornerRadius = UDim.new(0, 10) pc.Parent = panel
-    local ps = Instance.new("UIStroke") ps.Color = Color3.fromRGB(40, 40, 50) ps.Thickness = 1 ps.Parent = panel
-
-    local header = Instance.new("Frame")
-    header.Size = UDim2.new(1, 0, 0, 46)
-    header.BackgroundTransparency = 1
-    header.Parent = panel
-    local title = Instance.new("TextLabel")
-    title.Size = UDim2.new(1, -20, 0, 24)
-    title.Position = UDim2.new(0, 14, 0, 4)
-    title.BackgroundTransparency = 1
-    title.Text = "AVEL"
-    title.TextColor3 = Color3.fromRGB(235, 235, 240)
-    title.Font = Enum.Font.GothamMedium
-    title.TextSize = 15
-    title.TextXAlignment = Enum.TextXAlignment.Left
-    title.Parent = header
-    local sub = Instance.new("TextLabel")
-    sub.Size = UDim2.new(1, -20, 0, 14)
-    sub.Position = UDim2.new(0, 14, 0, 26)
-    sub.BackgroundTransparency = 1
-    sub.Text = "rvl build"
-    sub.TextColor3 = Color3.fromRGB(120, 120, 130)
-    sub.Font = Enum.Font.Code
-    sub.TextSize = 10
-    sub.TextXAlignment = Enum.TextXAlignment.Left
-    sub.Parent = header
-
-    local div = Instance.new("Frame")
-    div.Size = UDim2.new(1, -28, 0, 1)
-    div.Position = UDim2.new(0, 14, 0, 46)
-    div.BackgroundColor3 = Color3.fromRGB(38, 38, 48)
-    div.BorderSizePixel = 0
-    div.Parent = panel
-
-    local scroll = Instance.new("ScrollingFrame")
-    scroll.Size = UDim2.new(1, -28, 1, -84)
-    scroll.Position = UDim2.new(0, 14, 0, 56)
-    scroll.BackgroundTransparency = 1
-    scroll.BorderSizePixel = 0
-    scroll.ScrollBarThickness = 2
-    scroll.CanvasSize = UDim2.new(0, 0, 0, 0)
-    scroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
-    scroll.Parent = panel
-
-    local list = Instance.new("Frame")
-    list.Size = UDim2.new(1, 0, 1, 0)
-    list.BackgroundTransparency = 1
-    list.Parent = scroll
-    local layout = Instance.new("UIListLayout")
-    layout.SortOrder = Enum.SortOrder.LayoutOrder
-    layout.Padding = UDim.new(0, 4)
-    layout.Parent = list
-
-    local function row(text, kind)
-        local r = Instance.new("Frame")
-        r.Size = UDim2.new(1, 0, 0, 32)
-        r.BackgroundColor3 = Color3.fromRGB(20, 20, 26)
-        r.BackgroundTransparency = 0.25
-        r.BorderSizePixel = 0
-        r.Parent = list
-        local rc = Instance.new("UICorner") rc.CornerRadius = UDim.new(0, 6) rc.Parent = r
-        local lbl = Instance.new("TextLabel")
-        lbl.Size = UDim2.new(1, -90, 1, 0)
-        lbl.Position = UDim2.new(0, 12, 0, 0)
-        lbl.BackgroundTransparency = 1
-        lbl.Text = text
-        lbl.TextColor3 = Color3.fromRGB(220, 220, 228)
-        lbl.Font = Enum.Font.Gotham
-        lbl.TextSize = 12
-        lbl.TextXAlignment = Enum.TextXAlignment.Left
-        lbl.Parent = r
-
-        if kind == "toggle" then
-            local sw = Instance.new("TextButton")
-            sw.Size = UDim2.new(0, 40, 0, 20)
-            sw.Position = UDim2.new(1, -50, 0.5, -10)
-            sw.BackgroundColor3 = Color3.fromRGB(60, 60, 70)
-            sw.Text = ""
-            sw.AutoButtonColor = false
-            sw.Parent = r
-            local swc = Instance.new("UICorner") swc.CornerRadius = UDim.new(1, 0) swc.Parent = sw
-            local knob = Instance.new("Frame")
-            knob.Size = UDim2.new(0, 16, 0, 16)
-            knob.Position = UDim2.new(0, 2, 0.5, -8)
-            knob.BackgroundColor3 = Color3.fromRGB(240, 240, 245)
-local function makeGui()
-    local gui = Instance.new("ScreenGui")
-    gui.Name = "VEL_UI"
-    gui.ResetOnSpawn = false
-    gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-    gui.Parent = lp:WaitForChild("PlayerGui")
-
-    local panel = Instance.new("Frame")
-    panel.Size = UDim2.new(0, 330, 0, 520)
-    panel.Position = UDim2.new(0, 20, 0, 60)
-    panel.BackgroundColor3 = Color3.fromRGB(14, 14, 18)
-    panel.BackgroundTransparency = 0.06
-    panel.BorderSizePixel = 0
-    panel.Parent = gui
-    local pc = Instance.new("UICorner") pc.CornerRadius = UDim.new(0, 10) pc.Parent = panel
-    local ps = Instance.new("UIStroke") ps.Color = Color3.fromRGB(40, 40, 50) ps.Thickness = 1 ps.Parent = panel
-
-    local header = Instance.new("Frame")
-    header.Size = UDim2.new(1, 0, 0, 46)
-    header.BackgroundTransparency = 1
-    header.Parent = panel
-    local title = Instance.new("TextLabel")
-    title.Size = UDim2.new(1, -20, 0, 24)
-    title.Position = UDim2.new(0, 14, 0, 4)
-    title.BackgroundTransparency = 1
-    title.Text = "AVEL"
-    title.TextColor3 = Color3.fromRGB(235, 235, 240)
-    title.Font = Enum.Font.GothamMedium
-    title.TextSize = 15
-    title.TextXAlignment = Enum.TextXAlignment.Left
-    title.Parent = header
-    local sub = Instance.new("TextLabel")
-    sub.Size = UDim2.new(1, -20, 0, 14)
-    sub.Position = UDim2.new(0, 14, 0, 26)
-    sub.BackgroundTransparency = 1
-    sub.Text = "rvl build"
-    sub.TextColor3 = Color3.fromRGB(120, 120, 130)
-    sub.Font = Enum.Font.Code
-    sub.TextSize = 10
-    sub.TextXAlignment = Enum.TextXAlignment.Left
-    sub.Parent = header
-
-    local div = Instance.new("Frame")
-    div.Size = UDim2.new(1, -28, 0, 1)
-    div.Position = UDim2.new(0, 14, 0, 46)
-    div.BackgroundColor3 = Color3.fromRGB(38, 38, 48)
-    div.BorderSizePixel = 0
-    div.Parent = panel
-
-    local scroll = Instance.new("ScrollingFrame")
-    scroll.Size = UDim2.new(1, -28, 1, -84)
-    scroll.Position = UDim2.new(0, 14, 0, 56)
-    scroll.BackgroundTransparency = 1
-    scroll.BorderSizePixel = 0
-    scroll.ScrollBarThickness = 3
-    scroll.CanvasSize = UDim2.new(0, 0, 0, 0)
-    scroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
-    scroll.ScrollingDirection = Enum.ScrollingDirection.Y
-    scroll.Parent = panel
-
-    local layout = Instance.new("UIListLayout")
-    layout.SortOrder = Enum.SortOrder.LayoutOrder
-    layout.Padding = UDim.new(0, 4)
-    layout.Parent = scroll
-
-    local function row(text, kind)
-        local r = Instance.new("Frame")
-        r.Size = UDim2.new(1, -6, 0, 32)
-        r.BackgroundColor3 = Color3.fromRGB(20, 20, 26)
-        r.BackgroundTransparency = 0.25
-        r.BorderSizePixel = 0
-        r.Parent = scroll
-        local rc = Instance.new("UICorner") rc.CornerRadius = UDim.new(0, 6) rc.Parent = r
-        local lbl = Instance.new("TextLabel")
-        lbl.Size = UDim2.new(1, -90, 1, 0)
-        lbl.Position = UDim2.new(0, 12, 0, 0)
-        lbl.BackgroundTransparency = 1
-        lbl.Text = text
-        lbl.TextColor3 = Color3.fromRGB(220, 220, 228)
-        lbl.Font = Enum.Font.Gotham
-        lbl.TextSize = 12
-        lbl.TextXAlignment = Enum.TextXAlignment.Left
-        lbl.Parent = r
-
-        if kind == "toggle" then
-            local sw = Instance.new("TextButton")
-            sw.Size = UDim2.new(0, 40, 0, 20)
-            sw.Position = UDim2.new(1, -50, 0.5, -10)
-            sw.BackgroundColor3 = Color3.fromRGB(60, 60, 70)
-            sw.Text = ""
-            sw.AutoButtonColor = false
-            sw.Parent = r
-            local swc = Instance.new("UICorner") swc.CornerRadius = UDim.new(1, 0) swc.Parent = sw
-            local knob = Instance.new("Frame")
-            knob.Size = UDim2.new(0, 16, 0, 16)
-            knob.Position = UDim2.new(0, 2, 0.5, -8)
-            knob.BackgroundColor3 = Color3.fromRGB(240, 240, 245)
-            knob.BorderSizePixel = 0
-            knob.Parent = sw
-            local kc = Instance.new("UICorner") kc.CornerRadius = UDim.new(1, 0) kc.Parent = knob
-local function makeGui()
-    local gui = Instance.new("ScreenGui")
-    gui.Name = "VEL_UI"
-    gui.ResetOnSpawn = false
-    gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-    gui.Parent = lp:WaitForChild("PlayerGui")
-
-    local panel = Instance.new("Frame")
     panel.Name = "Panel"
     panel.Size = UDim2.new(0, 330, 0, 520)
     panel.Position = UDim2.new(0, 20, 0, 60)
@@ -670,7 +458,7 @@ local function makeGui()
     title.Size = UDim2.new(1, -60, 0, 24)
     title.Position = UDim2.new(0, 14, 0, 4)
     title.BackgroundTransparency = 1
-    title.Text = "AVEL"
+    title.Text = "VEL // AVEL"
     title.TextColor3 = Color3.fromRGB(235, 235, 240)
     title.Font = Enum.Font.GothamMedium
     title.TextSize = 15
@@ -688,7 +476,6 @@ local function makeGui()
     sub.TextXAlignment = Enum.TextXAlignment.Left
     sub.Parent = header
 
-    -- tombol tutup di pojok kanan header
     local closeBtn = Instance.new("TextButton")
     closeBtn.Size = UDim2.new(0, 26, 0, 26)
     closeBtn.Position = UDim2.new(1, -36, 0, 10)
@@ -774,7 +561,7 @@ local function makeGui()
                 set(not state)
                 if r._onToggle then r._onToggle(state) end
             end)
-            r.SetToggle = set
+          r.SetToggle = set
             return r
         else
             local btn = Instance.new("TextButton")
@@ -789,7 +576,6 @@ local function makeGui()
         end
     end
 
-    -- tombol bulat melayang buat buka lagi
     local openBtn = Instance.new("TextButton")
     openBtn.Name = "OpenBtn"
     openBtn.Size = UDim2.new(0, 44, 0, 44)
@@ -805,7 +591,6 @@ local function makeGui()
     local obc = Instance.new("UICorner") obc.CornerRadius = UDim.new(1, 0) obc.Parent = openBtn
     local obs = Instance.new("UIStroke") obs.Color = Color3.fromRGB(0, 200, 140) obs.Thickness = 1 obs.Parent = openBtn
 
-    -- logic buka/tutup
     closeBtn.MouseButton1Click:Connect(function()
         panel.Visible = false
         openBtn.Visible = true
@@ -815,7 +600,6 @@ local function makeGui()
         openBtn.Visible = false
     end)
 
-    -- bisa drag panel lewat header
     local dragging, dragInput, dragStart, startPos
     header.InputBegan:Connect(function(input)
         if input.UserInputType == Enum.UserInputType.MouseButton1
@@ -839,14 +623,13 @@ local function makeGui()
         end
     end)
 
-    return { gui = gui, panel = panel, row = row, openBtn = openBtn, closeBtn = closeBtn }
-                        end
+    return { gui = gui, panel = panel, row = row, openBtn = openBtn, closeBtn = closeBtn, scroll = scroll }
+end
 
 -- ================= BOOT =================
 local ui = makeGui()
 local row = ui.row
 
--- checkpoint & teleport dulu
 local rTp = row("Teleport Checkpoint", "button")
 rTp._onClick = function()
     task.spawn(function() Checkpoint.teleportNext() end)
@@ -929,7 +712,7 @@ status.TextColor3 = Color3.fromRGB(120, 120, 130)
 status.Font = Enum.Font.Code
 status.TextSize = 10
 status.TextXAlignment = Enum.TextXAlignment.Left
-status.Parent = panel
+status.Parent = ui.panel
 
 task.spawn(function()
     while task.wait(0.5) do
