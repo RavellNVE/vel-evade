@@ -1,5 +1,5 @@
 -- VEL_Full_Loader.lua — AVEL build, ollie bench
--- single file, checkpoint + teleport + evade + movement + anti + esp + avatar + gui
+-- single file: checkpoint, teleport, evade, movement, anti, esp, avatar, gui (manual rows)
 
 local cfg = {
     teleport_delay = 0.15,
@@ -439,7 +439,7 @@ local function makeGui()
 
     local panel = Instance.new("Frame")
     panel.Name = "Panel"
-    panel.Size = UDim2.new(0, 330, 0, 520)
+    panel.Size = UDim2.new(0, 330, 0, 580)
     panel.Position = UDim2.new(0, 20, 0, 60)
     panel.BackgroundColor3 = Color3.fromRGB(14, 14, 18)
     panel.BackgroundTransparency = 0.06
@@ -484,7 +484,6 @@ local function makeGui()
     closeBtn.TextColor3 = Color3.fromRGB(220, 220, 230)
     closeBtn.Font = Enum.Font.GothamBold
     closeBtn.TextSize = 18
-    closeBtn.AutoButtonColor = true
     closeBtn.Parent = header
     local cbc = Instance.new("UICorner") cbc.CornerRadius = UDim.new(0, 6) cbc.Parent = closeBtn
 
@@ -495,29 +494,22 @@ local function makeGui()
     div.BorderSizePixel = 0
     div.Parent = panel
 
-    local scroll = Instance.new("ScrollingFrame")
-    scroll.Size = UDim2.new(1, -28, 1, -84)
-    scroll.Position = UDim2.new(0, 14, 0, 56)
-    scroll.BackgroundTransparency = 1
-    scroll.BorderSizePixel = 0
-    scroll.ScrollBarThickness = 3
-    scroll.CanvasSize = UDim2.new(0, 0, 0, 0)
-    scroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
-    scroll.ScrollingDirection = Enum.ScrollingDirection.Y
-    scroll.Parent = panel
+    local content = Instance.new("Frame")
+    content.Size = UDim2.new(1, -28, 1, -84)
+    content.Position = UDim2.new(0, 14, 0, 56)
+    content.BackgroundTransparency = 1
+    content.Parent = panel
 
-    local layout = Instance.new("UIListLayout")
-    layout.SortOrder = Enum.SortOrder.LayoutOrder
-    layout.Padding = UDim.new(0, 4)
-    layout.Parent = scroll
-
+    local rowIndex = 0
     local function row(text, kind)
+        rowIndex += 1
         local r = Instance.new("Frame")
-        r.Size = UDim2.new(1, -6, 0, 32)
+        r.Size = UDim2.new(1, 0, 0, 32)
+        r.Position = UDim2.new(0, 0, 0, (rowIndex - 1) * 36)
         r.BackgroundColor3 = Color3.fromRGB(20, 20, 26)
         r.BackgroundTransparency = 0.25
         r.BorderSizePixel = 0
-        r.Parent = scroll
+        r.Parent = content
         local rc = Instance.new("UICorner") rc.CornerRadius = UDim.new(0, 6) rc.Parent = r
         local lbl = Instance.new("TextLabel")
         lbl.Size = UDim2.new(1, -90, 1, 0)
@@ -561,7 +553,7 @@ local function makeGui()
                 set(not state)
                 if r._onToggle then r._onToggle(state) end
             end)
-          r.SetToggle = set
+            r.SetToggle = set
             return r
         else
             local btn = Instance.new("TextButton")
@@ -600,7 +592,7 @@ local function makeGui()
         openBtn.Visible = false
     end)
 
-    local dragging, dragInput, dragStart, startPos
+    local dragging, dragStart, startPos
     header.InputBegan:Connect(function(input)
         if input.UserInputType == Enum.UserInputType.MouseButton1
         or input.UserInputType == Enum.UserInputType.Touch then
@@ -623,7 +615,7 @@ local function makeGui()
         end
     end)
 
-    return { gui = gui, panel = panel, row = row, openBtn = openBtn, closeBtn = closeBtn, scroll = scroll }
+    return { gui = gui, panel = panel, row = row, openBtn = openBtn, closeBtn = closeBtn }
 end
 
 -- ================= BOOT =================
