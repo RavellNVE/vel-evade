@@ -1,26 +1,42 @@
 -- VEL_Simple.lua — AVEL build, ollie bench
--- simple: save pos, go pos, hotkey H, ESP, anti lag, anti afk
+-- gui: HAMUY // SCRIPT BY AVEL
+-- movement: noclip, fly, inf slide (max 45), bhop (max 45)
 
 local cfg = {
     save_file = "vel_savedpos.txt",
     esp = { max_distance = 1000 },
+    movement = { walk = 32, jump = 80 },
+    slide = { speed = 45, keep = true },
+    bhop = { jump = 85, max_speed = 45 },
+    fly_speed = 60,
+    autorejoin = { enabled = true, delay = 4, max = 8 },
+    raw_url = "https://raw.githubusercontent.com/RavellNVE/vel-evade/refs/heads/main/avel_loader.lua",
 }
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UIS = game:GetService("UserInputService")
+local TS = game:GetService("TeleportService")
+local RS = game:GetService("ReplicatedStorage")
 local Lighting = game:GetService("Lighting")
 local lp = Players.LocalPlayer
 
--- ================= STATE =================
 local state = {
     hotkeyH = false,
     esp = false,
     antilag = false,
     antiafk = false,
+    bypass = true,
+    antikick = true,
+    autorejoin = true,
+    fly = false,
+    noclip = false,
+    slide = false,
+    bhop = false,
+    unloaded = false,
 }
 
--- ================= SAVE POS (1 slot) =================
+-- ================= SAVE POS + AUTO NOCLIP =================
 local savedPosition = nil
 
 local function persistSave()
@@ -38,8 +54,24 @@ local function loadPersisted()
     local x, y, z = content:match("([%d%.%-]+)|([%d%.%-]+)|([%d%.%-]+)")
     if x then
         savedPosition = CFrame.new(tonumber(x), tonumber(y), tonumber(z))
-        print("[VEL] loaded saved pos from file")
+        print("[HAMUY] loaded saved pos from file")
     end
+end
+
+local function tempNoclip(seconds)
+    local char = lp.Character
+    if not char then return end
+    for _, p in ipairs(char:GetDescendants()) do
+        if p:IsA("BasePart") then p.CanCollide = false end
+    end
+    task.delay(seconds or 1.5, function()
+        local c = lp.Character
+        if not c then return end
+        if state.noclip then return end
+        for _, p in ipairs(c:GetDescendants()) do
+            if p:IsA("BasePart") then p.CanCollide = true end
+        end
+    end)
 end
 
 local function savePosition()
@@ -47,18 +79,334 @@ local function savePosition()
     if not hrp then return end
     savedPosition = hrp.CFrame
     persistSave()
-    print("[VEL] saved pos", tostring(hrp.Position))
+    print("[HAMUY] saved pos", tostring(hrp.Position))
 end
 
 local function gotoPosition()
-    if not savedPosition then warn("[VEL] no saved pos") return end
+    if not savedPosition then warn("[HAMUY] no saved pos") return end
     local hrp = lp.Character and lp.Character:FindFirstChild("HumanoidRootPart")
     if not hrp then return end
     hrp.CFrame = savedPosition
-    print("[VEL] teleported to saved pos")
+    tempNoclip(1.5)
+    print("[HAMUY] teleported to saved pos")
 end
 
--- ================= ESP (putih hidup, merah down) =================
+-- ================= RESET CHAR STATE =================
+local function resetCharacterState()
+    local char = lp.Character
+    if not char then return end
+    local hum = char:FindFirstChildOfClass("Humanoid")
+    local hrp = char:FindFirstChild("HumanoidRootPart")
+    if hum then
+        pcall(function()
+            hum.PlatformStand = false
+            hum.Sit = false
+            hum.WalkSpeed = cfg.movement.walk
+            hum.JumpPower = cfg.movement.jump
+            hum.UseJumpPower = true
+            hum.AutoRotate = true
+            hum:ChangeState(Enum.HumanoidStateType.GettingUp)
+        end)
+    end
+    if hrp then
+        for _, v in ipairs(hrp:GetChildren()) do
+            if v:IsA("BodyVelocity") or v:IsA("BodyGyro")
+            or v:IsA("BodyPosition") or v:IsA("BodyForce") then
+                v:Destroy()
+            end
+        end
+    end
+end
+
+-- ================= BYPASS =================
+local hookedState, hookedSpeed, clearedConns, hookedHealth = false, false, false, false
+local hookedRemotes = {}
+
+local function clearFlags()
+    pcall(function()
+        for _, v in pairs(getgenv() or {}) do
+            if type(v) == "table" and rawget(v, "_flags") then rawset(v, "_flags", {}) end
+        end
+    end)
+end
+
+local function clearACConnections()
+    if clearedConns then return end
+    clearedConns = true
+    local hum = lp.Character and lp.Character:FindFirstChild("Humanoid")
+    if hum and getconnections then
+        for _, ev in ipairs({hum.HealthChanged, hum.StateChanged, hum.Died}) do
+            pcall(function()
+                for _, c in getconnections(ev) do
+                    if c.Function then c:Disconnect() end
+                end
+            end)
+        end
+    end
+end
+
+local function hookHumanoidState()
+    if hookedState then return end
+    local hum = lp.Character and lp.Character:FindFirstChild("Humanoid")
+    if not hum then return end
+    hookedState = true
+    pcall(function()
+        local old
+        old = hookfunction(hum.ChangeState, function(self, state)
+            if state == Enum.HumanoidStateType.Jumping or state == Enum.HumanoidStateType.Freefall then
+                return old(self, Enum.HumanoidStateType.Running)
+            end
+            return old(self, state)
+        end)
+    end)
+end
+
+local function spoofSpeedGetter()
+    if hookedSpeed then return end
+    local char = lp.Character
+    local hum = char and char:FindFirstChild("Humanoid")
+    local hrp = char and char:FindFirstChild("HumanoidRootPart")
+    if not hum or not hrp then return end
+    hookedSpeed = true
+    pcall(function()
+        local mt = getrawmetatable(hum)
+        if mt and setreadonly then setreadonly(mt, false) end
+        if mt then
+            local old = mt.__index
+            mt.__index = function(self, k)
+                if k == "WalkSpeed" or k == "JumpPower" then return 16 end
+                return old(self, k)
+            end
+        end
+        if setreadonly then setreadonly(mt, true) end
+    end)
+    pcall(function()
+        local mt = getrawmetatable(hrp)
+        if mt and setreadonly then setreadonly(mt, false) end
+        if mt then
+            local old = mt.__index
+            mt.__index = function(self, k)
+                if k == "Velocity" or k == "AssemblyLinearVelocity" then return Vector3.new(0,0,0) end
+                return old(self, k)
+            end
+        end
+        if setreadonly then setreadonly(mt, true) end
+    end)
+end
+
+local function spoofHealth()
+    if hookedHealth then return end
+    local hum = lp.Character and lp.Character:FindFirstChild("Humanoid")
+    if not hum then return end
+    hookedHealth = true
+    pcall(function()
+        local mt = getrawmetatable(hum)
+        if mt and setreadonly then setreadonly(mt, false) end
+        if mt then
+            local old = mt.__index
+            mt.__index = function(self, k)
+                if k == "Health" then return 100 end
+                return old(self, k)
+            end
+        end
+        if setreadonly then setreadonly(mt, true) end
+    end)
+end
+
+local function hookKickRemotes()
+    for _, container in ipairs({RS, game:GetService("ReplicatedFirst"), workspace}) do
+        for _, obj in ipairs(container:GetDescendants()) do
+            if (obj:IsA("RemoteEvent") or obj:IsA("RemoteFunction")) and not hookedRemotes[obj] then
+                local n = obj.Name:lower()
+                if n:find("kick") or n:find("ban") or n:find("remove")
+                or n:find("flag") or n:find("detect") or n:find("report") then
+                    hookedRemotes[obj] = true
+                    pcall(function()
+                        if obj:IsA("RemoteEvent") then
+                            hookfunction(obj.FireServer, function(self, ...)
+                                warn("[HAMUY] blocked remote:", obj:GetFullName())
+                                return nil
+                            end)
+                        end
+                    end)
+                end
+            end
+        end
+    end
+end
+
+local function runBypass()
+    if not state.bypass then return end
+    clearFlags()
+    clearACConnections()
+    hookHumanoidState()
+    spoofSpeedGetter()
+    spoofHealth()
+    hookKickRemotes()
+end
+
+local function hookKick()
+    if not state.antikick then return end
+    pcall(function()
+        hookfunction(lp.Kick, function() warn("[HAMUY] kick blocked") return nil end)
+    end)
+end
+
+local rejoinAttempts = 0
+local function doRejoin()
+    if state.unloaded then return end
+    if not state.autorejoin or not cfg.autorejoin.enabled then return end
+    if rejoinAttempts >= cfg.autorejoin.max then return end
+    rejoinAttempts += 1
+    task.wait(cfg.autorejoin.delay)
+    pcall(function() TS:Teleport(game.PlaceId, lp) end)
+end
+
+local function watchRejoin()
+    lp.OnTeleport:Connect(doRejoin)
+    Players.PlayerRemoving:Connect(function(p) if p == lp then doRejoin() end end)
+end
+
+-- ================= MOVEMENT =================
+local noclipConn = nil
+local flyConn, flyBV, flyBG = nil, nil, nil
+local flyUp, flyDown = false, false
+local flyControlGui = nil
+local slideConn = nil
+local bhopConn = nil
+
+local function setNoclip(v)
+    state.noclip = v
+    if v then
+        if noclipConn then return end
+        noclipConn = RunService.Stepped:Connect(function()
+            if state.unloaded then return end
+            local char = lp.Character
+            if not char then return end
+            for _, p in ipairs(char:GetDescendants()) do
+                if p:IsA("BasePart") then p.CanCollide = false end
+            end
+        end)
+    elseif noclipConn then
+        noclipConn:Disconnect()
+        noclipConn = nil
+        local char = lp.Character
+        if char then
+            for _, p in ipairs(char:GetDescendants()) do
+                if p:IsA("BasePart") then p.CanCollide = true end
+            end
+        end
+    end
+end
+
+local function setFly(v)
+    state.fly = v
+    if v then
+        local char = lp.Character
+        local hrp = char and char:FindFirstChild("HumanoidRootPart")
+        local hum = char and char:FindFirstChild("Humanoid")
+        if not hrp or not hum then return end
+
+        flyBV = Instance.new("BodyVelocity")
+        flyBV.MaxForce = Vector3.new(1e5, 1e5, 1e5)
+        flyBV.Velocity = Vector3.new(0, 0, 0)
+        flyBV.Parent = hrp
+
+        flyBG = Instance.new("BodyGyro")
+        flyBG.MaxTorque = Vector3.new(1e5, 1e5, 1e5)
+        flyBG.P = 10000
+        flyBG.D = 500
+        flyBG.Parent = hrp
+
+        hum.PlatformStand = true
+        if flyControlGui then flyControlGui.Visible = true end
+
+        flyConn = RunService.RenderStepped:Connect(function()
+            if state.unloaded then return end
+            local c = lp.Character
+            local h = c and c:FindFirstChild("HumanoidRootPart")
+            local humanoid = c and c:FindFirstChild("Humanoid")
+            if not h or not humanoid then return end
+            local cam = workspace.CurrentCamera
+            local dir = Vector3.new(0, 0, 0)
+
+            local move = humanoid.MoveDirection
+            if move.Magnitude > 0.05 then dir += move.Unit * cfg.fly_speed end
+
+            for _, key in ipairs(UIS:GetKeysPressed()) do
+                if key.KeyCode == Enum.KeyCode.W then dir += cam.CFrame.LookVector end
+                if key.KeyCode == Enum.KeyCode.S then dir -= cam.CFrame.LookVector end
+                if key.KeyCode == Enum.KeyCode.A then dir -= cam.CFrame.RightVector end
+                if key.KeyCode == Enum.KeyCode.D then dir += cam.CFrame.RightVector end
+                if key.KeyCode == Enum.KeyCode.Space then dir += Vector3.new(0, 1, 0) * cfg.fly_speed end
+                if key.KeyCode == Enum.KeyCode.LeftShift then dir -= Vector3.new(0, 1, 0) * cfg.fly_speed end
+            end
+
+            if flyUp then dir += Vector3.new(0, cfg.fly_speed, 0) end
+            if flyDown then dir -= Vector3.new(0, cfg.fly_speed, 0) end
+
+            flyBV.Velocity = dir
+            flyBG.CFrame = cam.CFrame
+            humanoid.PlatformStand = true
+        end)
+    else
+        if flyConn then flyConn:Disconnect() flyConn = nil end
+        if flyBV then flyBV:Destroy() flyBV = nil end
+        if flyBG then flyBG:Destroy() flyBG = nil end
+        local hum = lp.Character and lp.Character:FindFirstChild("Humanoid")
+        if hum then hum.PlatformStand = false end
+        flyUp, flyDown = false, false
+        if flyControlGui then flyControlGui.Visible = false end
+    end
+end
+
+local function setInfSlide(v)
+    state.slide = v
+    if v then
+        if slideConn then return end
+        slideConn = RunService.Heartbeat:Connect(function()
+            if state.unloaded then return end
+            local char = lp.Character
+            local hum = char and char:FindFirstChild("Humanoid")
+            local hrp = char and char:FindFirstChild("HumanoidRootPart")
+            if not hum or not hrp then return end
+            if hum:GetState() == Enum.HumanoidStateType.Running then
+                pcall(function() hum:ChangeState(Enum.HumanoidStateType.Swimming) end)
+            end
+            if cfg.slide.keep then hum.WalkSpeed = cfg.slide.speed end
+        end)
+    elseif slideConn then
+        slideConn:Disconnect()
+        slideConn = nil
+        local hum = lp.Character and lp.Character:FindFirstChild("Humanoid")
+        if hum then hum.WalkSpeed = cfg.movement.walk end
+    end
+end
+
+local function setBhop(v)
+    state.bhop = v
+    if v then
+        if bhopConn then return end
+        bhopConn = RunService.Heartbeat:Connect(function()
+            if state.unloaded then return end
+            local char = lp.Character
+            local hum = char and char:FindFirstChild("Humanoid")
+            if not hum then return end
+            if hum.FloorMaterial ~= Enum.Material.Air then
+                hum.JumpPower = cfg.bhop.jump
+                hum:ChangeState(Enum.HumanoidStateType.Jumping)
+                hum.WalkSpeed = math.min(cfg.bhop.max_speed, hum.WalkSpeed + 4)
+            end
+        end)
+    elseif bhopConn then
+        bhopConn:Disconnect()
+        bhopConn = nil
+        local hum = lp.Character and lp.Character:FindFirstChild("Humanoid")
+        if hum then hum.WalkSpeed = cfg.movement.walk end
+    end
+end
+
+-- ================= ESP =================
 local function isDown(player)
     local char = player.Character
     if not char then return false end
@@ -77,7 +425,7 @@ end
 local espConn = nil
 
 local function updateLabel(p, bb)
-    local tl = bb:FindFirstChild("VEL_Name")
+    local tl = bb:FindFirstChild("HAMUY_Name")
     if not tl then return end
     local down = isDown(p)
     local myHrp = lp.Character and lp.Character:FindFirstChild("HumanoidRootPart")
@@ -85,9 +433,7 @@ local function updateLabel(p, bb)
     local dist = ""
     if myHrp and hrp then
         local d = math.floor((hrp.Position - myHrp.Position).Magnitude)
-        if d <= cfg.esp.max_distance then
-            dist = string.format(" [%d]", d)
-        end
+        if d <= cfg.esp.max_distance then dist = string.format(" [%d]", d) end
     end
     if down then
         tl.Text = p.Name .. " [DOWN]" .. dist
@@ -103,20 +449,21 @@ local function setESP(v)
     if v then
         if espConn then return end
         espConn = RunService.RenderStepped:Connect(function()
+            if state.unloaded then return end
             for _, p in ipairs(Players:GetPlayers()) do
                 if p ~= lp and p.Character then
                     local hrp = p.Character:FindFirstChild("HumanoidRootPart")
                     if hrp then
-                        local bb = hrp:FindFirstChild("VEL_ESP")
+                        local bb = hrp:FindFirstChild("HAMUY_ESP")
                         if not bb then
                             bb = Instance.new("BillboardGui")
-                            bb.Name = "VEL_ESP"
+                            bb.Name = "HAMUY_ESP"
                             bb.Size = UDim2.new(0, 160, 0, 34)
                             bb.Adornee = hrp
                             bb.AlwaysOnTop = true
                             bb.Parent = hrp
                             local tl = Instance.new("TextLabel")
-                            tl.Name = "VEL_Name"
+                            tl.Name = "HAMUY_Name"
                             tl.Size = UDim2.new(1, 0, 1, 0)
                             tl.BackgroundTransparency = 1
                             tl.TextStrokeTransparency = 0
@@ -137,7 +484,7 @@ local function setESP(v)
         espConn = nil
         for _, p in ipairs(Players:GetPlayers()) do
             local hrp = p.Character and p.Character:FindFirstChild("HumanoidRootPart")
-            local bb = hrp and hrp:FindFirstChild("VEL_ESP")
+            local bb = hrp and hrp:FindFirstChild("HAMUY_ESP")
             if bb then bb:Destroy() end
         end
     end
@@ -173,7 +520,7 @@ local function setAntiLag(v)
                 antiLagSaved.highlights[d] = d.Enabled
                 d.Enabled = false
             end
-            if d:IsA("BillboardGui") and d.Name ~= "VEL_ESP" then
+            if d:IsA("BillboardGui") and d.Name ~= "HAMUY_ESP" then
                 antiLagSaved.hiddenGui[d] = d.Enabled
                 d.Enabled = false
             end
@@ -189,7 +536,6 @@ local function setAntiLag(v)
             t.WaterReflectance = 0
             t.WaterTransparency = 1
         end)
-        print("[VEL] anti lag ON")
     else
         pcall(function()
             local s = settings()
@@ -220,13 +566,11 @@ local function setAntiLag(v)
             if antiLagSaved.terrain.WaterReflectance then t.WaterReflectance = antiLagSaved.terrain.WaterReflectance end
             if antiLagSaved.terrain.WaterTransparency then t.WaterTransparency = antiLagSaved.terrain.WaterTransparency end
         end)
-        print("[VEL] anti lag OFF")
     end
 end
 
 -- ================= ANTI AFK =================
 local afkConn = nil
-
 local function setAntiAFK(v)
     state.antiafk = v
     if v then
@@ -234,6 +578,7 @@ local function setAntiAFK(v)
         pcall(function()
             local vu = game:GetService("VirtualUser")
             afkConn = lp.Idled:Connect(function()
+                if state.unloaded then return end
                 vu:CaptureController()
                 vu:ClickButton2(Vector2.new())
             end)
@@ -271,12 +616,12 @@ end
 
 -- ================= GUI =================
 local gui = Instance.new("ScreenGui")
-gui.Name = "VEL_UI"
+gui.Name = "HAMUY_UI"
 gui.ResetOnSpawn = false
 gui.Parent = lp:WaitForChild("PlayerGui")
 
 local panel = Instance.new("Frame")
-panel.Size = UDim2.new(0, 360, 0, 200)
+panel.Size = UDim2.new(0, 360, 0, 280)
 panel.Position = UDim2.new(0, 30, 0, 60)
 panel.BackgroundColor3 = Color3.fromRGB(16, 16, 20)
 panel.BackgroundTransparency = 0.12
@@ -286,10 +631,10 @@ local pc = Instance.new("UICorner") pc.CornerRadius = UDim.new(0, 8) pc.Parent =
 local ps = Instance.new("UIStroke") ps.Color = Color3.fromRGB(45, 45, 55) ps.Thickness = 1 ps.Parent = panel
 
 local title = Instance.new("TextLabel")
-title.Size = UDim2.new(1, -70, 0, 26)
+title.Size = UDim2.new(1, -100, 0, 26)
 title.Position = UDim2.new(0, 16, 0, 8)
 title.BackgroundTransparency = 1
-title.Text = "VEL // AVEL"
+title.Text = "HAMUY"
 title.TextColor3 = Color3.fromRGB(230, 230, 235)
 title.Font = Enum.Font.GothamMedium
 title.TextSize = 14
@@ -297,10 +642,10 @@ title.TextXAlignment = Enum.TextXAlignment.Left
 title.Parent = panel
 
 local sub = Instance.new("TextLabel")
-sub.Size = UDim2.new(1, -70, 0, 14)
+sub.Size = UDim2.new(1, -100, 0, 14)
 sub.Position = UDim2.new(0, 16, 0, 26)
 sub.BackgroundTransparency = 1
-sub.Text = "EVADE"
+sub.Text = "SCRIPT BY AVEL"
 sub.TextColor3 = Color3.fromRGB(115, 115, 125)
 sub.Font = Enum.Font.Code
 sub.TextSize = 9
@@ -317,6 +662,17 @@ closeBtn.Font = Enum.Font.GothamBold
 closeBtn.TextSize = 16
 closeBtn.Parent = panel
 local cbc = Instance.new("UICorner") cbc.CornerRadius = UDim.new(0, 5) cbc.Parent = closeBtn
+
+local unloadBtn = Instance.new("TextButton")
+unloadBtn.Size = UDim2.new(0, 24, 0, 24)
+unloadBtn.Position = UDim2.new(1, -62, 0, 8)
+unloadBtn.BackgroundColor3 = Color3.fromRGB(60, 16, 16)
+unloadBtn.Text = "×"
+unloadBtn.TextColor3 = Color3.fromRGB(255, 180, 180)
+unloadBtn.Font = Enum.Font.GothamBold
+unloadBtn.TextSize = 18
+unloadBtn.Parent = panel
+local ubc = Instance.new("UICorner") ubc.CornerRadius = UDim.new(0, 5) ubc.Parent = unloadBtn
 
 local div = Instance.new("Frame")
 div.Size = UDim2.new(1, -32, 0, 1)
@@ -348,8 +704,19 @@ local categoryData = {
             if hBtn then hBtn.Visible = v end
         end },
     }},
+    { name = "Movement", items = {
+        { label = "Noclip",    kind = "toggle", on = function(v) setNoclip(v) end },
+        { label = "Fly",       kind = "toggle", on = function(v) setFly(v) end },
+        { label = "Inf Slide", kind = "toggle", on = function(v) setInfSlide(v) end },
+        { label = "Bhop",      kind = "toggle", on = function(v) setBhop(v) end },
+    }},
     { name = "Visual", items = {
         { label = "ESP", kind = "toggle", on = function(v) setESP(v) end },
+    }},
+    { name = "Bypass", items = {
+        { label = "Evade",      kind = "toggle", default = true, on = function(v) state.bypass = v if v then runBypass() end end },
+        { label = "Antikick",   kind = "toggle", default = true, on = function(v) state.antikick = v if v then hookKick() end end },
+        { label = "Autorejoin", kind = "toggle", default = true, on = function(v) state.autorejoin = v cfg.autorejoin.enabled = v end },
     }},
     { name = "Misc", items = {
         { label = "Anti Lag", kind = "toggle", on = function(v) setAntiLag(v) end },
@@ -483,9 +850,49 @@ hBtn.Parent = gui
 local hbc = Instance.new("UICorner") hbc.CornerRadius = UDim.new(1, 0) hbc.Parent = hBtn
 local hbs = Instance.new("UIStroke") hbs.Color = Color3.fromRGB(0, 200, 140) hbs.Thickness = 1 hbs.Parent = hBtn
 
+flyControlGui = Instance.new("Frame")
+flyControlGui.Name = "FlyControls"
+flyControlGui.Size = UDim2.new(0, 100, 0, 100)
+flyControlGui.Position = UDim2.new(1, -120, 0.5, -50)
+flyControlGui.BackgroundTransparency = 1
+flyControlGui.Visible = false
+flyControlGui.Parent = gui
+
+local btnUp = Instance.new("TextButton")
+btnUp.Size = UDim2.new(0, 44, 0, 44)
+btnUp.Position = UDim2.new(0, 28, 0, 0)
+btnUp.BackgroundColor3 = Color3.fromRGB(16, 16, 20)
+btnUp.Text = "↑"
+btnUp.TextColor3 = Color3.fromRGB(0, 255, 180)
+btnUp.Font = Enum.Font.GothamBold
+btnUp.TextSize = 22
+btnUp.Parent = flyControlGui
+local buC = Instance.new("UICorner") buC.CornerRadius = UDim.new(1, 0) buC.Parent = btnUp
+local buS = Instance.new("UIStroke") buS.Color = Color3.fromRGB(0, 200, 140) buS.Parent = btnUp
+
+local btnDown = Instance.new("TextButton")
+btnDown.Size = UDim2.new(0, 44, 0, 44)
+btnDown.Position = UDim2.new(0, 28, 0, 56)
+btnDown.BackgroundColor3 = Color3.fromRGB(16, 16, 20)
+btnDown.Text = "↓"
+btnDown.TextColor3 = Color3.fromRGB(0, 255, 180)
+btnDown.Font = Enum.Font.GothamBold
+btnDown.TextSize = 22
+btnDown.Parent = flyControlGui
+local bdC = Instance.new("UICorner") bdC.CornerRadius = UDim.new(1, 0) bdC.Parent = btnDown
+local bdS = Instance.new("UIStroke") bdS.Color = Color3.fromRGB(0, 200, 140) bdS.Parent = btnDown
+
+btnUp.MouseButton1Down:Connect(function() flyUp = true end)
+btnUp.MouseButton1Up:Connect(function() flyUp = false end)
+btnUp.MouseLeave:Connect(function() flyUp = false end)
+btnDown.MouseButton1Down:Connect(function() flyDown = true end)
+btnDown.MouseButton1Up:Connect(function() flyDown = false end)
+btnDown.MouseLeave:Connect(function() flyDown = false end)
+
 makeDraggable(panel, title)
 makeDraggable(openBtn)
 makeDraggable(hBtn)
+makeDraggable(flyControlGui, btnUp)
 
 hBtn.MouseButton1Click:Connect(function() gotoPosition() end)
 
@@ -504,6 +911,83 @@ openBtn.MouseButton1Click:Connect(function()
     openBtn.Visible = false
 end)
 
+-- ================= UNLOAD =================
+local function unloadScript()
+    if state.unloaded then return end
+    state.unloaded = true
+    print("[HAMUY] unloading script...")
+
+    pcall(setFly, false)
+    pcall(setNoclip, false)
+    pcall(setInfSlide, false)
+    pcall(setBhop, false)
+    pcall(setESP, false)
+    pcall(setAntiLag, false)
+    pcall(setAntiAFK, false)
+    if flyConn then pcall(function() flyConn:Disconnect() end) flyConn = nil end
+    if flyBV then pcall(function() flyBV:Destroy() end) flyBV = nil end
+    if flyBG then pcall(function() flyBG:Destroy() end) flyBG = nil end
+    if noclipConn then pcall(function() noclipConn:Disconnect() end) noclipConn = nil end
+    if slideConn then pcall(function() slideConn:Disconnect() end) slideConn = nil end
+    if bhopConn then pcall(function() bhopConn:Disconnect() end) bhopConn = nil end
+    if espConn then pcall(function() espConn:Disconnect() end) espConn = nil end
+    if afkConn then pcall(function() afkConn:Disconnect() end) afkConn = nil end
+
+    pcall(resetCharacterState)
+
+    pcall(function() gui:Destroy() end)
+    for _, p in ipairs(Players:GetPlayers()) do
+        local hrp = p.Character and p.Character:FindFirstChild("HumanoidRootPart")
+        local bb = hrp and hrp:FindFirstChild("HAMUY_ESP")
+        if bb then bb:Destroy() end
+    end
+
+    print("[HAMUY] script unloaded.")
+end
+
+unloadBtn.MouseButton1Click:Connect(unloadScript)
+
 loadPersisted()
 
-print("[VEL] simple loaded — EVADE")
+local function reapplyAfterSpawn()
+    if state.unloaded then return end
+    task.wait(0.4)
+    hookedState, hookedSpeed, clearedConns, hookedHealth = false, false, false, false
+    resetCharacterState()
+    pcall(runBypass)
+    pcall(hookKick)
+    local hum = lp.Character and lp.Character:FindFirstChild("Humanoid")
+    if hum then
+        pcall(function()
+            hum.WalkSpeed = cfg.movement.walk
+            hum.JumpPower = cfg.movement.jump
+            hum.UseJumpPower = true
+        end)
+    end
+    if state.noclip then setNoclip(true) end
+    if state.fly then setFly(true) end
+    if state.slide then setInfSlide(true) end
+    if state.bhop then setBhop(true) end
+end
+lp.CharacterAdded:Connect(reapplyAfterSpawn)
+
+task.spawn(function()
+    if state.unloaded then return end
+    task.wait(0.5)
+    resetCharacterState()
+    pcall(runBypass)
+    pcall(hookKick)
+    pcall(watchRejoin)
+    pcall(setAntiAFK, true)
+end)
+
+pcall(function()
+    queue_on_teleport(string.format([[loadstring(game:HttpGet("%s?t=" .. os.time()))()]], cfg.raw_url))
+end)
+pcall(function()
+    if syn and syn.queue_on_teleport then
+        syn.queue_on_teleport(string.format([[loadstring(game:HttpGet("%s?t=" .. os.time()))()]], cfg.raw_url))
+    end
+end)
+
+print("[HAMUY] loaded — SCRIPT BY AVEL")
