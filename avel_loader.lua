@@ -1,13 +1,13 @@
 -- VEL_Simple.lua — AVEL build, ollie bench
 -- gui: HAMUY // SCRIPT BY AVEL
--- movement: noclip, fly, inf slide (max 45), bhop (max 45)
+-- movement: noclip, fly, inf slide (bv horizontal max 45), bhop (max 45)
 
 local cfg = {
     save_file = "vel_savedpos.txt",
     esp = { max_distance = 1000 },
-    movement = { walk = 32, jump = 80 },
+    movement = { walk = 32, jump = 50 },
     slide = { speed = 45, keep = true },
-    bhop = { jump = 85, max_speed = 45 },
+    bhop = { jump = 50, max_speed = 45 },
     fly_speed = 60,
     autorejoin = { enabled = true, delay = 4, max = 8 },
     raw_url = "https://raw.githubusercontent.com/RavellNVE/vel-evade/refs/heads/main/avel_loader.lua",
@@ -370,16 +370,36 @@ local function setInfSlide(v)
             local hum = char and char:FindFirstChild("Humanoid")
             local hrp = char and char:FindFirstChild("HumanoidRootPart")
             if not hum or not hrp then return end
-            if hum:GetState() == Enum.HumanoidStateType.Running then
-                pcall(function() hum:ChangeState(Enum.HumanoidStateType.Swimming) end)
+
+            hum.WalkSpeed = cfg.slide.speed
+            hum.UseJumpPower = true
+
+            local move = hum.MoveDirection
+            local bv = hrp:FindFirstChild("HAMUY_Slide")
+            if move.Magnitude > 0.05 then
+                if not bv then
+                    bv = Instance.new("BodyVelocity")
+                    bv.Name = "HAMUY_Slide"
+                    bv.MaxForce = Vector3.new(1e4, 0, 1e4)
+                    bv.Velocity = Vector3.new(0, 0, 0)
+                    bv.Parent = hrp
+                end
+                bv.Velocity = move.Unit * cfg.slide.speed
+            elseif bv then
+                bv.Velocity = Vector3.new(0, 0, 0)
             end
-            if cfg.slide.keep then hum.WalkSpeed = cfg.slide.speed end
         end)
     elseif slideConn then
         slideConn:Disconnect()
         slideConn = nil
-        local hum = lp.Character and lp.Character:FindFirstChild("Humanoid")
+        local char = lp.Character
+        local hum = char and char:FindFirstChild("Humanoid")
+        local hrp = char and char:FindFirstChild("HumanoidRootPart")
         if hum then hum.WalkSpeed = cfg.movement.walk end
+        if hrp then
+            local bv = hrp:FindFirstChild("HAMUY_Slide")
+            if bv then bv:Destroy() end
+        end
     end
 end
 
@@ -393,8 +413,10 @@ local function setBhop(v)
             local hum = char and char:FindFirstChild("Humanoid")
             if not hum then return end
             if hum.FloorMaterial ~= Enum.Material.Air then
+                hum.UseJumpPower = true
                 hum.JumpPower = cfg.bhop.jump
-                hum:ChangeState(Enum.HumanoidStateType.Jumping)
+                hum.Jump = true
+                pcall(function() hum:ChangeState(Enum.HumanoidStateType.Jumping) end)
                 hum.WalkSpeed = math.min(cfg.bhop.max_speed, hum.WalkSpeed + 4)
             end
         end)
