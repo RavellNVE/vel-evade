@@ -1,6 +1,5 @@
 -- VEL_Full_Loader.lua — AVEL build, ollie bench
--- hub gui + full bypass + checkpoint + movement + combat + visual + unlock all visual + auto win + farm + misc
--- patch: unlockAll ga reparent accessory, korblox/headless aman
+-- hub gui + bypass + checkpoint + 1 slot save pos + hotkey H + auto carry + tp downed + esp status + movement + combat + visual + unlock + auto win + farm + misc
 
 local cfg = {
     teleport_delay = 0.12,
@@ -32,6 +31,11 @@ local cfg = {
             "box", "crate", "chest", "spin", "wheel", "bonus", "gift",
         },
     },
+    save_file = "vel_savedpos.txt",
+    carry = {
+        radius = 150,
+        offset = Vector3.new(3, 0, 0),
+    },
 }
 
 local Players = game:GetService("Players")
@@ -42,7 +46,48 @@ local RS = game:GetService("ReplicatedStorage")
 local Lighting = game:GetService("Lighting")
 local lp = Players.LocalPlayer
 
--- ================= CHECKPOINT =================
+-- ================= CHECKPOINT + 1 SLOT SAVE POS =================
+local savedPositions = {}
+local hKeyEnabled = false
+
+local function persistSave()
+    if not writefile then return end
+    local cf = savedPositions[1]
+    if not cf then return end
+    local p = cf.Position
+    pcall(function() writefile(cfg.save_file, string.format("1|%f|%f|%f", p.X, p.Y, p.Z)) end)
+end
+
+local function loadPersisted()
+    if not (isfile and readfile) then return end
+    local ok, exists = pcall(isfile, cfg.save_file)
+    if not ok or not exists then return end
+    local ok2, content = pcall(readfile, cfg.save_file)
+    if not ok2 or not content then return end
+    local slot, x, y, z = content:match("(%d+)|([%d%.%-]+)|([%d%.%-]+)|([%d%.%-]+)")
+    if slot then
+        savedPositions[1] = CFrame.new(tonumber(x), tonumber(y), tonumber(z))
+        print("[VEL] loaded saved pos from file")
+    end
+end
+
+local function savePosition()
+    local hrp = lp.Character and lp.Character:FindFirstChild("HumanoidRootPart")
+    if not hrp then return end
+    savedPositions[1] = hrp.CFrame
+    persistSave()
+    print("[VEL] saved pos", tostring(hrp.Position))
+end
+
+local function gotoPosition()
+    local cf = savedPositions[1]
+    if not cf then warn("[VEL] no saved pos") return end
+    local hrp = lp.Character and lp.Character:FindFirstChild("HumanoidRootPart")
+    if not hrp then return end
+    hrp.CFrame = cf
+    print("[VEL] teleported to saved pos")
+end
+
 local function isCheckpoint(obj)
     if not obj:IsA("BasePart") then return false end
     local n = obj.Name:lower()
@@ -124,6 +169,23 @@ local function debugScan()
     end
     print("[VEL] candidates:", #hits)
     for i = 1, math.min(#hits, 30) do print(i, hits[i]) end
+end
+
+-- ================= KNOCK DETECTION =================
+local function isKnocked(player)
+    local char = player.Character
+    if not char then return false end
+    local hum = char:FindFirstChildOfClass("Humanoid")
+    if not hum then return false end
+    if hum.Health <= 0 then return false end
+
+    for _, a in ipairs({"Knocked", "Downed", "Ragdoll", "IsDown", "Stunned", "Incapped"}) do
+        local ok, v = pcall(function() return char:GetAttribute(a) or hum:GetAttribute(a) end)
+        if ok and v == true then return true end
+    end
+    if hum.PlatformStand then return true end
+    if hum.MaxHealth > 0 and hum.Health < hum.MaxHealth * 0.5 then return true end
+    return false
 end
 
 -- ================= EVADE / BYPASS =================
@@ -397,6 +459,99 @@ local function setEDashLoop(v)
         end)
     elseif edashConn then
         edashConn:Disconnect() edashConn = nil
+    end
+end
+
+-- ================= AUTO CARRY + TP DOWNED =================
+local carryConn = nil
+local carryEnabled = false
+
+local function findCarryRemotes()
+    local out = {}
+    for _, c in ipairs({RS, game:GetService("ReplicatedFirst"), workspace}) do
+        for _, d in ipairs(c:GetDescendants()) do
+            if d:IsA("RemoteEvent") or d:IsA("RemoteFunction") then
+                local n = d.Name:lower()
+                if n:find("carry") or n:find("pickup") or n:find("grab")
+                or n:find("revive") or n:find("heal") or n:find("rescue") then
+                    table.insert(out, d)
+                end
+            end
+        end
+    end
+    return out
+end
+
+local function fireCarryRemotes(targetPlayer)
+    local list = findCarryRemotes()
+    for _, r in ipairs(list) do
+        pcall(function()
+            if r:IsA("RemoteEvent") then
+                r:FireServer(targetPlayer)
+                r:FireServer(targetPlayer.Character)
+            elseif r:IsA("RemoteFunction") then
+                r:InvokeServer(targetPlayer)
+                r:InvokeServer(targetPlayer.Character)
+            end
+        end)
+    end
+end
+
+local function startAutoCarry()
+    if carryEnabled then return end
+    carryEnabled = true
+    carryConn = RunService.Heartbeat:Connect(function()
+        local myChar = lp.Character
+        local myHrp = myChar and myChar:FindFirstChild("HumanoidRootPart")
+        if not myHrp then return end
+        for _, p in ipairs(Players:GetPlayers()) do
+            if p ~= lp and p.Character then
+                local hrp = p.Character:FindFirstChild("HumanoidRootPart")
+                if hrp and isKnocked(p) then
+                    local dist = (hrp.Position - myHrp.Position).Magnitude
+                    if dist <= cfg.carry.radius then
+                        fireCarryRemotes(p)
+                        pcall(function()
+                            local targetPos = myHrp.Position + myHrp.CFrame.RightVector * cfg.carry.offset.X
+                                + myHrp.CFrame.UpVector * cfg.carry.offset.Y
+                                + myHrp.CFrame.LookVector * cfg.carry.offset.Z
+                            hrp.CFrame = CFrame.new(targetPos)
+                        end)
+                    end
+                end
+            end
+        end
+    end)
+    print("[VEL] auto carry ON")
+end
+
+local function stopAutoCarry()
+    if not carryEnabled then return end
+    carryEnabled = false
+    if carryConn then carryConn:Disconnect() carryConn = nil end
+    print("[VEL] auto carry OFF")
+end
+
+local function teleportToNearestDowned()
+    local myHrp = lp.Character and lp.Character:FindFirstChild("HumanoidRootPart")
+    if not myHrp then return end
+    local best, bestDist = nil, math.huge
+    for _, p in ipairs(Players:GetPlayers()) do
+        if p ~= lp and p.Character then
+            local hrp = p.Character:FindFirstChild("HumanoidRootPart")
+            if hrp and isKnocked(p) then
+                local d = (hrp.Position - myHrp.Position).Magnitude
+                if d < bestDist then best, bestDist = p, d end
+            end
+        end
+    end
+    if not best then warn("[VEL] no downed player") return end
+    local hrp = best.Character:FindFirstChild("HumanoidRootPart")
+    if hrp then
+        task.spawn(function()
+            teleportStepped(hrp.Position + Vector3.new(0, 3, 0))
+        end)
+        print("[VEL] TP downed:", best.Name)
     end
 end
 
@@ -680,34 +835,66 @@ local function antiAFK()
     end)
 end
 
--- ================= ESP =================
-local espConn
+-- ================= ESP (status warna + distance) =================
+local espConn = nil
+local espEnabled = false
+
+local function updateESPLabel(p, bb)
+    local tl = bb:FindFirstChild("VEL_Name")
+    if not tl then return end
+    local down = isKnocked(p)
+    local myHrp = lp.Character and lp.Character:FindFirstChild("HumanoidRootPart")
+    local hrp = p.Character and p.Character:FindFirstChild("HumanoidRootPart")
+    local dist = ""
+    if myHrp and hrp then
+        dist = string.format(" [%d]", math.floor((hrp.Position - myHrp.Position).Magnitude))
+    end
+    if down then
+        tl.Text = p.Name .. " [DOWN]" .. dist
+        tl.TextColor3 = Color3.fromRGB(255, 60, 60)
+    else
+        tl.Text = p.Name .. dist
+        tl.TextColor3 = Color3.fromRGB(255, 255, 255)
+    end
+end
+
 local function toggleESP(v)
+    espEnabled = v
     if v then
         if espConn then return end
         espConn = RunService.RenderStepped:Connect(function()
             for _, p in ipairs(Players:GetPlayers()) do
                 if p ~= lp and p.Character then
                     local hrp = p.Character:FindFirstChild("HumanoidRootPart")
-                    if hrp and not hrp:FindFirstChild("VEL_ESP") then
-                        local bb = Instance.new("BillboardGui")
-                        bb.Name = "VEL_ESP"
-                        bb.Size = UDim2.new(0, 100, 0, 30)
-                        bb.Adornee = hrp
-                        bb.AlwaysOnTop = true
-                        bb.Parent = hrp
-                        local tl = Instance.new("TextLabel")
-                        tl.Size = UDim2.new(1, 0, 1, 0)
-                        tl.BackgroundTransparency = 1
-                        tl.Text = p.Name
-                        tl.TextColor3 = Color3.fromRGB(0, 255, 180)
-                        tl.Parent = bb
+                    if hrp then
+                        local bb = hrp:FindFirstChild("VEL_ESP")
+                        if not bb then
+                            bb = Instance.new("BillboardGui")
+                            bb.Name = "VEL_ESP"
+                            bb.Size = UDim2.new(0, 160, 0, 34)
+                            bb.Adornee = hrp
+                            bb.AlwaysOnTop = true
+                            bb.Parent = hrp
+                            local tl = Instance.new("TextLabel")
+                            tl.Name = "VEL_Name"
+                            tl.Size = UDim2.new(1, 0, 1, 0)
+                            tl.BackgroundTransparency = 1
+                            tl.TextStrokeTransparency = 0
+                            tl.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
+                            tl.Font = Enum.Font.GothamBold
+                            tl.TextSize = 13
+                            tl.Text = p.Name
+                            tl.TextColor3 = Color3.fromRGB(255, 255, 255)
+                            tl.Parent = bb
+                        end
+                        updateESPLabel(p, bb)
                     end
                 end
             end
         end)
     elseif espConn then
-        espConn:Disconnect() espConn = nil
+        espConn:Disconnect()
+        espConn = nil
         for _, p in ipairs(Players:GetPlayers()) do
             local hrp = p.Character and p.Character:FindFirstChild("HumanoidRootPart")
             local bb = hrp and hrp:FindFirstChild("VEL_ESP")
@@ -716,23 +903,90 @@ local function toggleESP(v)
     end
 end
 
--- ================= AVATAR (visual non-destructive) =================
+-- ================= AVATAR =================
 local korbloxSaved, headlessSaved = nil, nil
+
+local function setHeadless(v)
+    local char = lp.Character
+    if not char then return end
+    local head = char:FindFirstChild("Head")
+    if not head then return end
+
+    if v then
+        char:SetAttribute("VEL_AvatarLocked", true)
+        if not headlessSaved then
+            headlessSaved = { headTrans = head.Transparency, hidden = {}, faces = {} }
+            for _, d in ipairs(char:GetDescendants()) do
+                if d:IsA("Accessory") or d:IsA("Accoutrement") then
+                    local handle = d:FindFirstChild("Handle")
+                    table.insert(headlessSaved.hidden, {
+                        obj = d,
+                        trans = handle and handle.Transparency or 0,
+                        ltm = handle and handle.LocalTransparencyModifier or 0,
+                    })
+                    if handle then
+                        handle.Transparency = 1
+                        handle.LocalTransparencyModifier = 1
+                    end
+                end
+            end
+            for _, d in ipairs(head:GetDescendants()) do
+                if d:IsA("Decal") or d:IsA("Texture") then
+                    table.insert(headlessSaved.faces, { obj = d, trans = d.Transparency })
+                    d.Transparency = 1
+                elseif d:IsA("SpecialMesh") then
+                    table.insert(headlessSaved.faces, { obj = d, scale = d.Scale })
+                    d.Scale = Vector3.new(0, 0, 0)
+                end
+            end
+        end
+        head.Transparency = 1
+        for _, d in ipairs(char:GetDescendants()) do
+            if d:IsA("Decal") and d.Name == "face" then d.Transparency = 1 end
+        end
+    else
+        if headlessSaved then
+            head.Transparency = headlessSaved.headTrans or 0
+            for _, h in ipairs(headlessSaved.hidden) do
+                if h.obj and h.obj.Parent then
+                    local handle = h.obj:FindFirstChild("Handle")
+                    if handle then
+                        handle.Transparency = h.trans
+                        handle.LocalTransparencyModifier = h.ltm
+                    end
+                end
+            end
+            for _, f in ipairs(headlessSaved.faces) do
+                if f.obj and f.obj.Parent then
+                    if f.trans ~= nil then f.obj.Transparency = f.trans end
+                    if f.scale then f.obj.Scale = f.scale end
+                end
+            end
+            headlessSaved = nil
+        else
+            head.Transparency = 0
+        end
+        if not cfg.korblox then char:SetAttribute("VEL_AvatarLocked", nil) end
+    end
+end
 
 local function setKorblox(v)
     local char = lp.Character
     if not char then return end
     local legParts = {}
-    for _, n in ipairs({"Right Leg", "RightUpperLeg", "RightLowerLeg"}) do
+    for _, n in ipairs({"Right Leg", "RightUpperLeg", "RightLowerLeg", "RightFoot", "Right Foot"}) do
         local p = char:FindFirstChild(n)
         if p then table.insert(legParts, p) end
     end
-    local foot = char:FindFirstChild("Right Foot") or char:FindFirstChild("RightFoot")
 
     if v then
         char:SetAttribute("VEL_AvatarLocked", true)
         if not korbloxSaved then
-            korbloxSaved = { parts = {}, footTrans = foot and foot.Transparency or nil }
+            korbloxSaved = { parts = {}, shirtTrans = nil, pantsTrans = nil, hiddenTex = {} }
+            local shirt = char:FindFirstChildOfClass("Shirt")
+            local pants = char:FindFirstChildOfClass("Pants")
+            if shirt then korbloxSaved.shirtTrans = shirt.Transparency shirt.Transparency = 0.8 end
+            if pants then korbloxSaved.pantsTrans = pants.Transparency pants.Transparency = 0.8 end
             for _, p in ipairs(legParts) do
                 local oldMesh = p:FindFirstChildOfClass("SpecialMesh")
                 local savedMesh = nil
@@ -741,6 +995,15 @@ local function setKorblox(v)
                     oldMesh:Destroy()
                 end
                 table.insert(korbloxSaved.parts, { part = p, color = p.Color, material = p.Material, mesh = savedMesh })
+            end
+            for _, d in ipairs(char:GetDescendants()) do
+                if d:IsA("Decal") or d:IsA("Texture") then
+                    local nm = d.Name:lower()
+                    if nm:find("pant") or nm:find("leg") or nm:find("shoe") then
+                        table.insert(korbloxSaved.hiddenTex, { obj = d, trans = d.Transparency })
+                        d.Transparency = 1
+                    end
+                end
             end
         end
         for _, p in ipairs(legParts) do
@@ -753,12 +1016,6 @@ local function setKorblox(v)
                 mesh.MeshId = cfg.korblox_mesh
                 mesh.Scale = Vector3.new(1, 1, 1)
                 mesh.Parent = p
-            end
-        end
-        if foot then
-            foot.Transparency = 1
-            for _, d in ipairs(foot:GetChildren()) do
-                if d:IsA("Decal") or d:IsA("Texture") then d.Transparency = 1 end
             end
         end
     else
@@ -780,11 +1037,12 @@ local function setKorblox(v)
                     end
                 end
             end
-            if foot and foot.Parent then
-                foot.Transparency = korbloxSaved.footTrans or 0
-                for _, d in ipairs(foot:GetChildren()) do
-                    if d:IsA("Decal") or d:IsA("Texture") then d.Transparency = 0 end
-                end
+            local shirt = char:FindFirstChildOfClass("Shirt")
+            local pants = char:FindFirstChildOfClass("Pants")
+            if shirt and korbloxSaved.shirtTrans then shirt.Transparency = korbloxSaved.shirtTrans end
+            if pants and korbloxSaved.pantsTrans then pants.Transparency = korbloxSaved.pantsTrans end
+            for _, h in ipairs(korbloxSaved.hiddenTex) do
+                if h.obj and h.obj.Parent then h.obj.Transparency = h.trans end
             end
             korbloxSaved = nil
         else
@@ -792,69 +1050,12 @@ local function setKorblox(v)
                 local cur = p:FindFirstChild("VEL_KorbloxMesh")
                 if cur then cur:Destroy() end
             end
-            if foot then foot.Transparency = 0 end
         end
         if not cfg.headless then char:SetAttribute("VEL_AvatarLocked", nil) end
     end
 end
 
-local function setHeadless(v)
-    local char = lp.Character
-    if not char then return end
-    local head = char:FindFirstChild("Head")
-    if not head then return end
-    if v then
-        char:SetAttribute("VEL_AvatarLocked", true)
-        if not headlessSaved then
-            headlessSaved = { headTrans = head.Transparency, hidden = {}, faces = {} }
-            for _, d in ipairs(char:GetDescendants()) do
-                if (d:IsA("Accessory") or d:IsA("Accoutrement")) and d.Parent == head then
-                    local handle = d:FindFirstChild("Handle")
-                    table.insert(headlessSaved.hidden, { obj = d, trans = handle and handle.Transparency or 0, ltm = handle and handle.LocalTransparencyModifier or 0 })
-                    if handle then handle.Transparency = 1 handle.LocalTransparencyModifier = 1 end
-                end
-            end
-            for _, d in ipairs(head:GetDescendants()) do
-                if d:IsA("Decal") or d:IsA("Texture") then
-                    table.insert(headlessSaved.faces, { obj = d, trans = d.Transparency })
-                    d.Transparency = 1
-                elseif d:IsA("SpecialMesh") and d.Name ~= "VEL_HeadlessMesh" then
-                    table.insert(headlessSaved.faces, { obj = d, scale = d.Scale })
-                    d.Scale = Vector3.new(0, 0, 0)
-                end
-            end
-        end
-        head.Transparency = 1
-        if not head:FindFirstChild("VEL_HeadlessMesh") then
-            local mesh = Instance.new("SpecialMesh")
-            mesh.Name = "VEL_HeadlessMesh"
-            mesh.MeshType = Enum.MeshType.Head
-            mesh.Scale = Vector3.new(0.01, 0.01, 0.01)
-            mesh.Parent = head
-        end
-    else
-        if headlessSaved then
-            head.Transparency = headlessSaved.headTrans or 0
-            for _, h in ipairs(headlessSaved.hidden) do
-                if h.obj and h.obj.Parent then
-                    local handle = h.obj:FindFirstChild("Handle")
-                    if handle then handle.Transparency = h.trans handle.LocalTransparencyModifier = h.ltm end
-                end
-            end
-            for _, f in ipairs(headlessSaved.faces) do
-                if f.obj and f.obj.Parent then
-                    if f.trans ~= nil then f.obj.Transparency = f.trans end
-                    if f.scale then f.obj.Scale = f.scale end
-                end
-            end
-            local mesh = head:FindFirstChild("VEL_HeadlessMesh")
-            if mesh then mesh:Destroy() end
-        end
-        if not cfg.korblox then char:SetAttribute("VEL_AvatarLocked", nil) end
-    end
-end
-
--- ================= UNLOCK ALL (visual client-only, global scan) =================
+-- ================= UNLOCK ALL =================
 local unlockState = {
     active = false,
     savedAttrs = {},
@@ -1018,7 +1219,7 @@ local function revertUnlockAllVisual()
     print("[VEL] unlock all visual reverted")
 end
 
--- ================= AUTO WIN (sky hold) =================
+-- ================= AUTO WIN =================
 local autoWinState = { active = false, conn = nil, bodyPos = nil, bodyGyro = nil, savedCFrame = nil, savedWalkSpeed = nil }
 
 local function stopAutoWin()
@@ -1208,14 +1409,14 @@ local function makeDraggable(target, handle)
     end)
 end
 
--- ================= GUI (HUB) =================
+-- ================= GUI =================
 local gui = Instance.new("ScreenGui")
 gui.Name = "VEL_UI"
 gui.ResetOnSpawn = false
 gui.Parent = lp:WaitForChild("PlayerGui")
 
 local panel = Instance.new("Frame")
-panel.Size = UDim2.new(0, 380, 0, 300)
+panel.Size = UDim2.new(0, 380, 0, 340)
 panel.Position = UDim2.new(0, 30, 0, 60)
 panel.BackgroundColor3 = Color3.fromRGB(16, 16, 20)
 panel.BackgroundTransparency = 0.12
@@ -1239,7 +1440,7 @@ local sub = Instance.new("TextLabel")
 sub.Size = UDim2.new(1, -70, 0, 14)
 sub.Position = UDim2.new(0, 16, 0, 26)
 sub.BackgroundTransparency = 1
-sub.Text = "bench build"
+sub.Text = "EVADE"
 sub.TextColor3 = Color3.fromRGB(115, 115, 125)
 sub.Font = Enum.Font.Code
 sub.TextSize = 9
@@ -1276,6 +1477,8 @@ content.Position = UDim2.new(0, 132, 0, 52)
 content.BackgroundTransparency = 1
 content.Parent = panel
 
+local hBtn = nil
+
 local categoryData = {
     { name = "Unlock All", items = {
         { label = "Unlock All",  kind = "toggle", on = function(v)
@@ -1300,8 +1503,14 @@ local categoryData = {
         end },
     }},
     { name = "Checkpoint", items = {
-        { label = "Teleport CP", kind = "button", fn = function() task.spawn(teleportAll) end },
-        { label = "Scan CP",     kind = "button", fn = function() debugScan() end },
+        { label = "Teleport CP",  kind = "button", fn = function() task.spawn(teleportAll) end },
+        { label = "Scan CP",      kind = "button", fn = function() debugScan() end },
+        { label = "Save Pos",     kind = "button", fn = function() savePosition() end },
+        { label = "Go Saved Pos", kind = "button", fn = function() gotoPosition() end },
+        { label = "Hotkey H ON",  kind = "toggle", on = function(v)
+            hKeyEnabled = v
+            if hBtn then hBtn.Visible = v end
+        end },
     }},
     { name = "Movement", items = {
         { label = "Speed",    kind = "toggle", default = true, on = function(v)
@@ -1330,6 +1539,10 @@ local categoryData = {
         { label = "Anti Fling",    kind = "toggle", on = function(v) setAntiFling(v) end },
         { label = "Anti Void",     kind = "toggle", on = function(v) setAntiVoid(v) end },
         { label = "Inf Stamina",   kind = "toggle", on = function(v) setInfStamina(v) end },
+        { label = "Auto Carry",    kind = "toggle", on = function(v)
+            if v then startAutoCarry() else stopAutoCarry() end
+        end },
+        { label = "TP Downed",     kind = "button", fn = function() teleportToNearestDowned() end },
     }},
     { name = "Visual", items = {
         { label = "ESP",      kind = "toggle", on = function(v) toggleESP(v) end },
@@ -1354,8 +1567,8 @@ local function renderCategory(idx)
     if not cat then return end
     for i, item in ipairs(cat.items) do
         local r = Instance.new("Frame")
-        r.Size = UDim2.new(1, -8, 0, 30)
-        r.Position = UDim2.new(0, 0, 0, (i - 1) * 34)
+        r.Size = UDim2.new(1, -8, 0, 26)
+        r.Position = UDim2.new(0, 0, 0, (i - 1) * 29)
         r.BackgroundColor3 = Color3.fromRGB(22, 22, 28)
         r.BackgroundTransparency = 0.25
         r.BorderSizePixel = 0
@@ -1369,22 +1582,22 @@ local function renderCategory(idx)
         lbl.Text = item.label
         lbl.TextColor3 = Color3.fromRGB(215, 215, 225)
         lbl.Font = Enum.Font.Gotham
-        lbl.TextSize = 11
+        lbl.TextSize = 10
         lbl.TextXAlignment = Enum.TextXAlignment.Left
         lbl.Parent = r
 
         if item.kind == "toggle" then
             local sw = Instance.new("TextButton")
-            sw.Size = UDim2.new(0, 36, 0, 18)
-            sw.Position = UDim2.new(1, -44, 0.5, -9)
+            sw.Size = UDim2.new(0, 34, 0, 17)
+            sw.Position = UDim2.new(1, -42, 0.5, -8.5)
             sw.BackgroundColor3 = Color3.fromRGB(55, 55, 65)
             sw.Text = ""
             sw.AutoButtonColor = false
             sw.Parent = r
             local swc = Instance.new("UICorner") swc.CornerRadius = UDim.new(1, 0) swc.Parent = sw
             local knob = Instance.new("Frame")
-            knob.Size = UDim2.new(0, 14, 0, 14)
-            knob.Position = UDim2.new(0, 2, 0.5, -7)
+            knob.Size = UDim2.new(0, 13, 0, 13)
+            knob.Position = UDim2.new(0, 2, 0.5, -6.5)
             knob.BackgroundColor3 = Color3.fromRGB(235, 235, 240)
             knob.BorderSizePixel = 0
             knob.Parent = sw
@@ -1393,7 +1606,7 @@ local function renderCategory(idx)
             local function set(v)
                 state = v
                 sw.BackgroundColor3 = state and Color3.fromRGB(0, 195, 135) or Color3.fromRGB(55, 55, 65)
-                knob.Position = state and UDim2.new(1, -16, 0.5, -7) or UDim2.new(0, 2, 0.5, -7)
+                knob.Position = state and UDim2.new(1, -15, 0.5, -6.5) or UDim2.new(0, 2, 0.5, -6.5)
             end
             sw.MouseButton1Click:Connect(function()
                 set(not state)
@@ -1453,8 +1666,36 @@ openBtn.Parent = gui
 local obc = Instance.new("UICorner") obc.CornerRadius = UDim.new(1, 0) obc.Parent = openBtn
 local obs = Instance.new("UIStroke") obs.Color = Color3.fromRGB(0, 200, 140) obs.Parent = openBtn
 
+hBtn = Instance.new("TextButton")
+hBtn.Name = "HotkeyH"
+hBtn.Size = UDim2.new(0, 44, 0, 44)
+hBtn.Position = UDim2.new(0, 82, 0, 60)
+hBtn.BackgroundColor3 = Color3.fromRGB(16, 16, 20)
+hBtn.Text = "H"
+hBtn.TextColor3 = Color3.fromRGB(0, 255, 180)
+hBtn.Font = Enum.Font.GothamBold
+hBtn.TextSize = 16
+hBtn.Active = true
+hBtn.Visible = false
+hBtn.Parent = gui
+local hbc = Instance.new("UICorner") hbc.CornerRadius = UDim.new(1, 0) hbc.Parent = hBtn
+local hbs = Instance.new("UIStroke") hbs.Color = Color3.fromRGB(0, 200, 140) hbs.Thickness = 1 hbs.Parent = hBtn
+
 makeDraggable(panel, title)
 makeDraggable(openBtn)
+makeDraggable(hBtn)
+
+hBtn.MouseButton1Click:Connect(function()
+    gotoPosition()
+end)
+
+UIS.InputBegan:Connect(function(input, gpe)
+    if gpe then return end
+    if not hKeyEnabled then return end
+    if input.KeyCode == Enum.KeyCode.H then
+        gotoPosition()
+    end
+end)
 
 closeBtn.MouseButton1Click:Connect(function()
     panel.Visible = false
@@ -1488,6 +1729,8 @@ task.spawn(function()
     end
 end)
 
+loadPersisted()
+
 task.spawn(function()
     task.wait(0.5)
     pcall(runEvade)
@@ -1497,4 +1740,4 @@ task.spawn(function()
     pcall(applySpeed)
 end)
 
-print("[VEL] loaded — AVEL build, ollie bench")
+print("[VEL] loaded — AVEL build, EVADE")
