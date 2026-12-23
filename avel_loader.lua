@@ -1,6 +1,6 @@
 -- VEL_Simple.lua — AVEL build, ollie bench
 -- gui: HAMUY // SCRIPT BY AVEL
--- fix: jump normal 50 + JumpHeight 7.2 + loop guard
+-- fix: hook Jumping dihapus (cuma Freefall), jump normal 50 + JumpHeight 7.2 + guard 0.1s
 
 local cfg = {
     save_file = "vel_savedpos.txt",
@@ -43,11 +43,13 @@ local function applyNormalJump()
     if state.fly then return end
     if state.bhop then return end
     pcall(function()
-        hum.UseJumpPower = true
-        hum.JumpPower = cfg.movement.jump
-        hum.JumpHeight = cfg.movement.jump_height
-        hum.WalkSpeed = state.slide and cfg.slide.speed or cfg.movement.walk
-        hum.AutoRotate = true
+        if hum.UseJumpPower ~= true then hum.UseJumpPower = true end
+        if hum.JumpPower ~= cfg.movement.jump then hum.JumpPower = cfg.movement.jump end
+        if hum.JumpHeight ~= cfg.movement.jump_height then hum.JumpHeight = cfg.movement.jump_height end
+        if hum.WalkSpeed ~= (state.slide and cfg.slide.speed or cfg.movement.walk) then
+            hum.WalkSpeed = state.slide and cfg.slide.speed or cfg.movement.walk
+        end
+        if hum.AutoRotate ~= true then hum.AutoRotate = true end
     end)
 end
 
@@ -161,6 +163,7 @@ local function clearACConnections()
     end
 end
 
+-- FIX: cuma hook Freefall, Jumping dibiarin normal
 local function hookHumanoidState()
     if hookedState then return end
     local hum = lp.Character and lp.Character:FindFirstChild("Humanoid")
@@ -169,7 +172,7 @@ local function hookHumanoidState()
     pcall(function()
         local old
         old = hookfunction(hum.ChangeState, function(self, state)
-            if state == Enum.HumanoidStateType.Jumping or state == Enum.HumanoidStateType.Freefall then
+            if state == Enum.HumanoidStateType.Freefall then
                 return old(self, Enum.HumanoidStateType.Running)
             end
             return old(self, state)
@@ -1019,10 +1022,10 @@ task.spawn(function()
     pcall(setAntiAFK, true)
 end)
 
--- guard: game reset jump tiap frame? tarik balik ke normal tiap 1 detik
+-- guard 0.1s: tarik balik jump normal kalau game reset
 task.spawn(function()
     while not state.unloaded do
-        task.wait(1)
+        task.wait(0.1)
         applyNormalJump()
     end
 end)
