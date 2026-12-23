@@ -1,6 +1,6 @@
 -- VEL_Simple.lua — AVEL build, ollie bench
 -- gui: HAMUY // SCRIPT BY AVEL
--- fix: hookHumanoidState dihapus total (lompat natural), gravity 196.2 + watchers
+-- toggle panel -> tombol floating; floating -> on/off; + theme
 
 local cfg = {
     save_file = "vel_savedpos.txt",
@@ -33,17 +33,44 @@ local state = {
     fly = false,
     noclip = false,
     slide = false,
+    slideBtnShown = false,
     bhop = false,
+    bhopBtnShown = false,
     unloaded = false,
 }
 
--- ================= NORMAL JUMP + GRAVITY GUARD =================
+local THEMES = {
+    { name = "Default", bg = Color3.fromRGB(16,16,20), accent = Color3.fromRGB(0,200,140), text = Color3.fromRGB(230,230,235), sub = Color3.fromRGB(115,115,125), stroke = Color3.fromRGB(45,45,55), row = Color3.fromRGB(22,22,28), rowOn = Color3.fromRGB(0,195,135), rowOff = Color3.fromRGB(55,55,65), tab = Color3.fromRGB(28,28,36), tabText = Color3.fromRGB(210,210,220) },
+    { name = "Green",   bg = Color3.fromRGB(10,24,16), accent = Color3.fromRGB(50,255,120), text = Color3.fromRGB(220,255,220), sub = Color3.fromRGB(100,160,110), stroke = Color3.fromRGB(30,70,40), row = Color3.fromRGB(16,34,22), rowOn = Color3.fromRGB(50,220,100), rowOff = Color3.fromRGB(40,60,45), tab = Color3.fromRGB(20,40,26), tabText = Color3.fromRGB(200,255,200) },
+    { name = "Blue",    bg = Color3.fromRGB(12,16,28), accent = Color3.fromRGB(80,160,255), text = Color3.fromRGB(220,230,255), sub = Color3.fromRGB(100,120,160), stroke = Color3.fromRGB(30,45,80), row = Color3.fromRGB(18,24,40), rowOn = Color3.fromRGB(70,150,240), rowOff = Color3.fromRGB(40,50,70), tab = Color3.fromRGB(22,30,50), tabText = Color3.fromRGB(200,220,255) },
+    { name = "Red",     bg = Color3.fromRGB(24,10,12), accent = Color3.fromRGB(255,70,70),  text = Color3.fromRGB(255,220,220), sub = Color3.fromRGB(160,100,100), stroke = Color3.fromRGB(80,30,30), row = Color3.fromRGB(36,14,18), rowOn = Color3.fromRGB(230,60,60), rowOff = Color3.fromRGB(70,40,45), tab = Color3.fromRGB(44,18,22), tabText = Color3.fromRGB(255,200,200) },
+    { name = "Purple",  bg = Color3.fromRGB(18,10,28), accent = Color3.fromRGB(180,80,255), text = Color3.fromRGB(235,220,255), sub = Color3.fromRGB(130,100,160), stroke = Color3.fromRGB(60,30,80), row = Color3.fromRGB(26,16,40), rowOn = Color3.fromRGB(160,70,240), rowOff = Color3.fromRGB(55,40,70), tab = Color3.fromRGB(30,18,48), tabText = Color3.fromRGB(220,200,255) },
+    { name = "Yellow",  bg = Color3.fromRGB(24,22,10), accent = Color3.fromRGB(255,220,60), text = Color3.fromRGB(255,250,220), sub = Color3.fromRGB(160,150,100), stroke = Color3.fromRGB(80,70,30), row = Color3.fromRGB(34,30,16), rowOn = Color3.fromRGB(230,200,50), rowOff = Color3.fromRGB(70,60,40), tab = Color3.fromRGB(40,36,18), tabText = Color3.fromRGB(255,245,200) },
+}
+
+local currentTheme = THEMES[1]
+local themeRefs = {}
+
+-- ================= NORMAL JUMP + CAMERA + GRAVITY =================
 local function applyNormalGravity()
     pcall(function()
         if workspace.Gravity ~= cfg.gravity then
             workspace.Gravity = cfg.gravity
         end
     end)
+end
+
+local function applyNormalCamera()
+    local hum = lp.Character and lp.Character:FindFirstChildOfClass("Humanoid")
+    local cam = workspace.CurrentCamera
+    if hum and cam then
+        pcall(function()
+            if cam.CameraSubject ~= hum then cam.CameraSubject = hum end
+            if cam.CameraType == Enum.CameraType.Scriptable then
+                cam.CameraType = Enum.CameraType.Custom
+            end
+        end)
+    end
 end
 
 local function watchJumpProps()
@@ -86,9 +113,10 @@ local function applyNormalJump()
     local hum = lp.Character and lp.Character:FindFirstChildOfClass("Humanoid")
     if not hum then return end
     applyNormalGravity()
-    if state.fly then return end
-    if state.bhop then return end
+    if state.fly or state.bhop then return end
     pcall(function()
+        if hum.PlatformStand then hum.PlatformStand = false end
+        if hum.Sit then hum.Sit = false end
         if hum.UseJumpPower ~= true then hum.UseJumpPower = true end
         if hum.JumpPower ~= cfg.movement.jump then hum.JumpPower = cfg.movement.jump end
         if hum.JumpHeight ~= cfg.movement.jump_height then hum.JumpHeight = cfg.movement.jump_height end
@@ -97,6 +125,7 @@ local function applyNormalJump()
         end
         if hum.AutoRotate ~= true then hum.AutoRotate = true end
     end)
+    applyNormalCamera()
     watchJumpProps()
 end
 
@@ -176,16 +205,18 @@ local function resetCharacterState()
     if hrp then
         for _, v in ipairs(hrp:GetChildren()) do
             if v:IsA("BodyVelocity") or v:IsA("BodyGyro")
-            or v:IsA("BodyPosition") or v:IsA("BodyForce") then
+            or v:IsA("BodyPosition") or v:IsA("BodyForce")
+            or v:IsA("LinearVelocity") then
                 v:Destroy()
             end
         end
     end
     applyNormalGravity()
+    applyNormalCamera()
 end
 
--- ================= BYPASS (tanpa hook ChangeState) =================
-local hookedSpeed, clearedConns, hookedHealth = false, false, false
+-- ================= BYPASS =================
+local clearedConns = false
 local hookedRemotes = {}
 
 local function clearFlags()
@@ -211,60 +242,6 @@ local function clearACConnections()
     end
 end
 
-local function spoofSpeedGetter()
-    if hookedSpeed then return end
-    local char = lp.Character
-    local hum = char and char:FindFirstChild("Humanoid")
-    local hrp = char and char:FindFirstChild("HumanoidRootPart")
-    if not hum or not hrp then return end
-    hookedSpeed = true
-    pcall(function()
-        local mt = getrawmetatable(hum)
-        if mt and setreadonly then setreadonly(mt, false) end
-        if mt then
-            local old = mt.__index
-            mt.__index = function(self, k)
-                if k == "WalkSpeed" then return cfg.movement.walk end
-                if k == "JumpPower" then return cfg.movement.jump end
-                if k == "JumpHeight" then return cfg.movement.jump_height end
-                return old(self, k)
-            end
-        end
-        if setreadonly then setreadonly(mt, true) end
-    end)
-    pcall(function()
-        local mt = getrawmetatable(hrp)
-        if mt and setreadonly then setreadonly(mt, false) end
-        if mt then
-            local old = mt.__index
-            mt.__index = function(self, k)
-                if k == "Velocity" or k == "AssemblyLinearVelocity" then return Vector3.new(0,0,0) end
-                return old(self, k)
-            end
-        end
-        if setreadonly then setreadonly(mt, true) end
-    end)
-end
-
-local function spoofHealth()
-    if hookedHealth then return end
-    local hum = lp.Character and lp.Character:FindFirstChild("Humanoid")
-    if not hum then return end
-    hookedHealth = true
-    pcall(function()
-        local mt = getrawmetatable(hum)
-        if mt and setreadonly then setreadonly(mt, false) end
-        if mt then
-            local old = mt.__index
-            mt.__index = function(self, k)
-                if k == "Health" then return 100 end
-                return old(self, k)
-            end
-        end
-        if setreadonly then setreadonly(mt, true) end
-    end)
-end
-
 local function hookKickRemotes()
     for _, container in ipairs({RS, game:GetService("ReplicatedFirst"), workspace}) do
         for _, obj in ipairs(container:GetDescendants()) do
@@ -287,13 +264,10 @@ local function hookKickRemotes()
     end
 end
 
--- hookHumanoidState DIHAPUS — lompat jadi natural
 local function runBypass()
     if not state.bypass then return end
     clearFlags()
     clearACConnections()
-    spoofSpeedGetter()
-    spoofHealth()
     hookKickRemotes()
 end
 
@@ -326,6 +300,26 @@ local flyUp, flyDown = false, false
 local flyControlGui = nil
 local slideConn = nil
 local bhopConn = nil
+local bhopBtn = nil
+local slideBtn = nil
+
+local function styleBtn(btn, on)
+    if not btn then return end
+    local th = currentTheme
+    if on then
+        btn.Text = (btn == bhopBtn) and "BHOP ON" or "SLIDE ON"
+        btn.BackgroundColor3 = Color3.fromRGB(0, 130, 90)
+        btn.TextColor3 = Color3.fromRGB(255, 255, 255)
+        local st = btn:FindFirstChildOfClass("UIStroke")
+        if st then st.Color = th.accent end
+    else
+        btn.Text = (btn == bhopBtn) and "BHOP OFF" or "SLIDE OFF"
+        btn.BackgroundColor3 = th.rowOff
+        btn.TextColor3 = th.text
+        local st = btn:FindFirstChildOfClass("UIStroke")
+        if st then st.Color = th.stroke end
+    end
+end
 
 local function setNoclip(v)
     state.noclip = v
@@ -410,11 +404,13 @@ local function setFly(v)
         flyUp, flyDown = false, false
         if flyControlGui then flyControlGui.Visible = false end
         applyNormalJump()
+        applyNormalCamera()
     end
 end
 
 local function setInfSlide(v)
     state.slide = v
+    styleBtn(slideBtn, v)
     if v then
         if slideConn then return end
         slideConn = RunService.Heartbeat:Connect(function()
@@ -425,23 +421,29 @@ local function setInfSlide(v)
             if not hum or not hrp then return end
 
             hum.WalkSpeed = cfg.slide.speed
-            hum.UseJumpPower = true
-            hum.JumpPower = cfg.movement.jump
-            hum.JumpHeight = cfg.movement.jump_height
 
             local move = hum.MoveDirection
-            local bv = hrp:FindFirstChild("HAMUY_Slide")
+            local lv = hrp:FindFirstChild("HAMUY_Slide")
+
             if move.Magnitude > 0.05 then
-                if not bv then
-                    bv = Instance.new("BodyVelocity")
-                    bv.Name = "HAMUY_Slide"
-                    bv.MaxForce = Vector3.new(1e4, 0, 1e4)
-                    bv.Velocity = Vector3.new(0, 0, 0)
-                    bv.Parent = hrp
+                if not lv then
+                    local att = hrp:FindFirstChild("HAMUY_SlideAtt")
+                    if not att then
+                        att = Instance.new("Attachment")
+                        att.Name = "HAMUY_SlideAtt"
+                        att.Parent = hrp
+                    end
+                    lv = Instance.new("LinearVelocity")
+                    lv.Name = "HAMUY_Slide"
+                    lv.MaxForce = 1e5
+                    lv.VectorVelocity = Vector3.new(0, 0, 0)
+                    lv.VelocityConstraintMode = Enum.VelocityConstraintMode.Vector
+                    lv.Attachment0 = att
+                    lv.Parent = hrp
                 end
-                bv.Velocity = move.Unit * cfg.slide.speed
-            elseif bv then
-                bv.Velocity = Vector3.new(0, 0, 0)
+                lv.VectorVelocity = Vector3.new(move.Unit.X * cfg.slide.speed, 0, move.Unit.Z * cfg.slide.speed)
+            else
+                if lv then lv.VectorVelocity = Vector3.new(0, 0, 0) end
             end
         end)
     elseif slideConn then
@@ -452,14 +454,17 @@ local function setInfSlide(v)
         local hrp = char and char:FindFirstChild("HumanoidRootPart")
         if hum then hum.WalkSpeed = cfg.movement.walk end
         if hrp then
-            local bv = hrp:FindFirstChild("HAMUY_Slide")
-            if bv then bv:Destroy() end
+            local lv = hrp:FindFirstChild("HAMUY_Slide")
+            if lv then lv:Destroy() end
+            local att = hrp:FindFirstChild("HAMUY_SlideAtt")
+            if att then att:Destroy() end
         end
     end
 end
 
 local function setBhop(v)
     state.bhop = v
+    styleBtn(bhopBtn, v)
     if v then
         if bhopConn then return end
         bhopConn = RunService.Heartbeat:Connect(function()
@@ -467,14 +472,17 @@ local function setBhop(v)
             local char = lp.Character
             local hum = char and char:FindFirstChild("Humanoid")
             if not hum then return end
-            if hum.FloorMaterial ~= Enum.Material.Air then
-                hum.UseJumpPower = true
-                hum.JumpPower = cfg.bhop.jump
-                hum.JumpHeight = cfg.movement.jump_height
-                hum.Jump = true
-                pcall(function() hum:ChangeState(Enum.HumanoidStateType.Jumping) end)
-                hum.WalkSpeed = math.min(cfg.bhop.max_speed, hum.WalkSpeed + 4)
-            end
+
+            local move = hum.MoveDirection
+            if move.Magnitude <= 0.1 then return end
+            if hum.FloorMaterial == Enum.Material.Air then return end
+
+            hum.UseJumpPower = true
+            hum.JumpPower = cfg.bhop.jump
+            hum.JumpHeight = cfg.movement.jump_height
+            hum.Jump = true
+            pcall(function() hum:ChangeState(Enum.HumanoidStateType.Jumping) end)
+            hum.WalkSpeed = math.min(cfg.bhop.max_speed, hum.WalkSpeed + 4)
         end)
     elseif bhopConn then
         bhopConn:Disconnect()
@@ -692,6 +700,38 @@ local function makeDraggable(target, handle)
     end)
 end
 
+-- ================= THEME APPLIER =================
+local function applyTheme(theme)
+    currentTheme = theme
+    local r = themeRefs
+    if r.panel then r.panel.BackgroundColor3 = theme.bg end
+    if r.panelStroke then r.panelStroke.Color = theme.stroke end
+    if r.title then r.title.TextColor3 = theme.text end
+    if r.sub then r.sub.TextColor3 = theme.sub end
+    if r.divider then r.divider.BackgroundColor3 = theme.stroke end
+    if r.closeBtn then r.closeBtn.BackgroundColor3 = theme.tab end
+    if r.unloadBtn then r.unloadBtn.BackgroundColor3 = Color3.fromRGB(60,16,16) end
+    if r.openBtn then r.openBtn.BackgroundColor3 = theme.bg end
+    if r.openBtnStroke then r.openBtnStroke.Color = theme.accent end
+    if r.hBtn then r.hBtn.BackgroundColor3 = theme.bg end
+    if r.hBtnStroke then r.hBtnStroke.Color = theme.accent end
+    for _, item in ipairs(r.sideButtons or {}) do
+        item.btn.BackgroundColor3 = theme.tab
+        item.btn.TextColor3 = theme.tabText
+        if item.ind then item.ind.BackgroundColor3 = theme.accent end
+    end
+    for _, item in ipairs(r.rows or {}) do
+        item.frame.BackgroundColor3 = theme.row
+        item.label.TextColor3 = theme.text
+        if item.sw then
+            local on = item.swState and item.swState()
+            item.sw.BackgroundColor3 = on and theme.rowOn or theme.rowOff
+        end
+    end
+    if bhopBtn then styleBtn(bhopBtn, state.bhop) end
+    if slideBtn then styleBtn(slideBtn, state.slide) end
+end
+
 -- ================= GUI =================
 local gui = Instance.new("ScreenGui")
 gui.Name = "HAMUY_UI"
@@ -699,47 +739,52 @@ gui.ResetOnSpawn = false
 gui.Parent = lp:WaitForChild("PlayerGui")
 
 local panel = Instance.new("Frame")
-panel.Size = UDim2.new(0, 360, 0, 280)
+panel.Size = UDim2.new(0, 360, 0, 300)
 panel.Position = UDim2.new(0, 30, 0, 60)
-panel.BackgroundColor3 = Color3.fromRGB(16, 16, 20)
+panel.BackgroundColor3 = THEMES[1].bg
 panel.BackgroundTransparency = 0.12
 panel.BorderSizePixel = 0
 panel.Parent = gui
+themeRefs.panel = panel
 local pc = Instance.new("UICorner") pc.CornerRadius = UDim.new(0, 8) pc.Parent = panel
-local ps = Instance.new("UIStroke") ps.Color = Color3.fromRGB(45, 45, 55) ps.Thickness = 1 ps.Parent = panel
+local ps = Instance.new("UIStroke") ps.Color = THEMES[1].stroke ps.Thickness = 1 ps.Parent = panel
+themeRefs.panelStroke = ps
 
 local title = Instance.new("TextLabel")
 title.Size = UDim2.new(1, -100, 0, 26)
 title.Position = UDim2.new(0, 16, 0, 8)
 title.BackgroundTransparency = 1
 title.Text = "HAMUY"
-title.TextColor3 = Color3.fromRGB(230, 230, 235)
+title.TextColor3 = THEMES[1].text
 title.Font = Enum.Font.GothamMedium
 title.TextSize = 14
 title.TextXAlignment = Enum.TextXAlignment.Left
 title.Parent = panel
+themeRefs.title = title
 
 local sub = Instance.new("TextLabel")
 sub.Size = UDim2.new(1, -100, 0, 14)
 sub.Position = UDim2.new(0, 16, 0, 26)
 sub.BackgroundTransparency = 1
 sub.Text = "SCRIPT BY AVEL"
-sub.TextColor3 = Color3.fromRGB(115, 115, 125)
+sub.TextColor3 = THEMES[1].sub
 sub.Font = Enum.Font.Code
 sub.TextSize = 9
 sub.TextXAlignment = Enum.TextXAlignment.Left
 sub.Parent = panel
+themeRefs.sub = sub
 
 local closeBtn = Instance.new("TextButton")
 closeBtn.Size = UDim2.new(0, 24, 0, 24)
 closeBtn.Position = UDim2.new(1, -32, 0, 8)
-closeBtn.BackgroundColor3 = Color3.fromRGB(26, 26, 32)
+closeBtn.BackgroundColor3 = THEMES[1].tab
 closeBtn.Text = "−"
 closeBtn.TextColor3 = Color3.fromRGB(220, 220, 225)
 closeBtn.Font = Enum.Font.GothamBold
 closeBtn.TextSize = 16
 closeBtn.Parent = panel
 local cbc = Instance.new("UICorner") cbc.CornerRadius = UDim.new(0, 5) cbc.Parent = closeBtn
+themeRefs.closeBtn = closeBtn
 
 local unloadBtn = Instance.new("TextButton")
 unloadBtn.Size = UDim2.new(0, 24, 0, 24)
@@ -751,13 +796,15 @@ unloadBtn.Font = Enum.Font.GothamBold
 unloadBtn.TextSize = 18
 unloadBtn.Parent = panel
 local ubc = Instance.new("UICorner") ubc.CornerRadius = UDim.new(0, 5) ubc.Parent = unloadBtn
+themeRefs.unloadBtn = unloadBtn
 
 local div = Instance.new("Frame")
 div.Size = UDim2.new(1, -32, 0, 1)
 div.Position = UDim2.new(0, 16, 0, 44)
-div.BackgroundColor3 = Color3.fromRGB(38, 38, 46)
+div.BackgroundColor3 = THEMES[1].stroke
 div.BorderSizePixel = 0
 div.Parent = panel
+themeRefs.divider = div
 
 local sidebar = Instance.new("Frame")
 sidebar.Size = UDim2.new(0, 110, 1, -56)
@@ -785,8 +832,16 @@ local categoryData = {
     { name = "Movement", items = {
         { label = "Noclip",    kind = "toggle", on = function(v) setNoclip(v) end },
         { label = "Fly",       kind = "toggle", on = function(v) setFly(v) end },
-        { label = "Inf Slide", kind = "toggle", on = function(v) setInfSlide(v) end },
-        { label = "Bhop",      kind = "toggle", on = function(v) setBhop(v) end },
+        { label = "Inf Slide", kind = "toggle", on = function(v)
+            state.slideBtnShown = v
+            if slideBtn then slideBtn.Visible = v end
+            if not v then setInfSlide(false) end
+        end },
+        { label = "Bhop",      kind = "toggle", on = function(v)
+            state.bhopBtnShown = v
+            if bhopBtn then bhopBtn.Visible = v end
+            if not v then setBhop(false) end
+        end },
     }},
     { name = "Visual", items = {
         { label = "ESP", kind = "toggle", on = function(v) setESP(v) end },
@@ -800,11 +855,28 @@ local categoryData = {
         { label = "Anti Lag", kind = "toggle", on = function(v) setAntiLag(v) end },
         { label = "Anti AFK", kind = "toggle", on = function(v) setAntiAFK(v) end },
     }},
+    { name = "Theme", items = (function()
+        local out = {}
+        for _, t in ipairs(THEMES) do
+            table.insert(out, {
+                label = "Theme: " .. t.name,
+                kind = "button",
+                fn = function()
+                    applyTheme(t)
+                    print("[HAMUY] theme:", t.name)
+                end,
+            })
+        end
+        return out
+    end)() },
 }
 
 local sideButtons = {}
+local rowRefs = {}
+
 local function renderCategory(idx)
     for _, c in ipairs(content:GetChildren()) do c:Destroy() end
+    rowRefs = {}
     for i, b in ipairs(sideButtons) do
         b.BackgroundTransparency = (i == idx) and 0 or 1
         local indicator = b:FindFirstChild("Indicator")
@@ -816,7 +888,7 @@ local function renderCategory(idx)
         local r = Instance.new("Frame")
         r.Size = UDim2.new(1, -8, 0, 28)
         r.Position = UDim2.new(0, 0, 0, (i - 1) * 31)
-        r.BackgroundColor3 = Color3.fromRGB(22, 22, 28)
+        r.BackgroundColor3 = currentTheme.row
         r.BackgroundTransparency = 0.25
         r.BorderSizePixel = 0
         r.Parent = content
@@ -827,17 +899,19 @@ local function renderCategory(idx)
         lbl.Position = UDim2.new(0, 12, 0, 0)
         lbl.BackgroundTransparency = 1
         lbl.Text = item.label
-        lbl.TextColor3 = Color3.fromRGB(215, 215, 225)
+        lbl.TextColor3 = currentTheme.text
         lbl.Font = Enum.Font.Gotham
         lbl.TextSize = 11
         lbl.TextXAlignment = Enum.TextXAlignment.Left
         lbl.Parent = r
 
+        local rowEntry = { frame = r, label = lbl }
+
         if item.kind == "toggle" then
             local sw = Instance.new("TextButton")
             sw.Size = UDim2.new(0, 34, 0, 17)
             sw.Position = UDim2.new(1, -42, 0.5, -8.5)
-            sw.BackgroundColor3 = Color3.fromRGB(55, 55, 65)
+            sw.BackgroundColor3 = currentTheme.rowOff
             sw.Text = ""
             sw.AutoButtonColor = false
             sw.Parent = r
@@ -852,7 +926,7 @@ local function renderCategory(idx)
             local st = false
             local function set(v)
                 st = v
-                sw.BackgroundColor3 = st and Color3.fromRGB(0, 195, 135) or Color3.fromRGB(55, 55, 65)
+                sw.BackgroundColor3 = st and currentTheme.rowOn or currentTheme.rowOff
                 knob.Position = st and UDim2.new(1, -15, 0.5, -6.5) or UDim2.new(0, 2, 0.5, -6.5)
             end
             sw.MouseButton1Click:Connect(function()
@@ -860,6 +934,8 @@ local function renderCategory(idx)
                 if item.on then item.on(st) end
             end)
             if item.default then set(true) end
+            rowEntry.sw = sw
+            rowEntry.swState = function() return st end
         else
             local btn = Instance.new("TextButton")
             btn.Size = UDim2.new(1, 0, 1, 0)
@@ -870,17 +946,19 @@ local function renderCategory(idx)
                 if item.fn then item.fn() end
             end)
         end
+        table.insert(rowRefs, rowEntry)
     end
+    themeRefs.rows = rowRefs
 end
 
 for i, cat in ipairs(categoryData) do
     local sb = Instance.new("TextButton")
     sb.Size = UDim2.new(1, -4, 0, 30)
     sb.Position = UDim2.new(0, 0, 0, (i - 1) * 34)
-    sb.BackgroundColor3 = Color3.fromRGB(28, 28, 36)
+    sb.BackgroundColor3 = currentTheme.tab
     sb.BackgroundTransparency = 1
     sb.Text = "    " .. cat.name
-    sb.TextColor3 = Color3.fromRGB(210, 210, 220)
+    sb.TextColor3 = currentTheme.tabText
     sb.Font = Enum.Font.Gotham
     sb.TextSize = 11
     sb.TextXAlignment = Enum.TextXAlignment.Left
@@ -890,12 +968,13 @@ for i, cat in ipairs(categoryData) do
     ind.Name = "Indicator"
     ind.Size = UDim2.new(0, 2, 0, 16)
     ind.Position = UDim2.new(0, 2, 0.5, -8)
-    ind.BackgroundColor3 = Color3.fromRGB(0, 200, 140)
+    ind.BackgroundColor3 = currentTheme.accent
     ind.BorderSizePixel = 0
     ind.Visible = false
     ind.Parent = sb
     sb.MouseButton1Click:Connect(function() renderCategory(i) end)
     table.insert(sideButtons, sb)
+    table.insert(themeRefs.sideButtons or {}, { btn = sb, ind = ind })
 end
 
 renderCategory(1)
@@ -903,172 +982,38 @@ renderCategory(1)
 local openBtn = Instance.new("TextButton")
 openBtn.Size = UDim2.new(0, 44, 0, 44)
 openBtn.Position = UDim2.new(0, 30, 0, 60)
-openBtn.BackgroundColor3 = Color3.fromRGB(16, 16, 20)
+openBtn.BackgroundColor3 = currentTheme.bg
 openBtn.Text = "VEL"
-openBtn.TextColor3 = Color3.fromRGB(0, 255, 180)
+openBtn.TextColor3 = currentTheme.accent
 openBtn.Font = Enum.Font.GothamBold
 openBtn.TextSize = 12
 openBtn.Visible = false
 openBtn.Parent = gui
 local obc = Instance.new("UICorner") obc.CornerRadius = UDim.new(1, 0) obc.Parent = openBtn
-local obs = Instance.new("UIStroke") obs.Color = Color3.fromRGB(0, 200, 140) obs.Parent = openBtn
+local obs = Instance.new("UIStroke") obs.Color = currentTheme.accent obs.Parent = openBtn
+themeRefs.openBtn = openBtn
+themeRefs.openBtnStroke = obs
 
 hBtn = Instance.new("TextButton")
 hBtn.Name = "HotkeyH"
 hBtn.Size = UDim2.new(0, 44, 0, 44)
 hBtn.Position = UDim2.new(0, 82, 0, 60)
-hBtn.BackgroundColor3 = Color3.fromRGB(16, 16, 20)
+hBtn.BackgroundColor3 = currentTheme.bg
 hBtn.Text = "H"
-hBtn.TextColor3 = Color3.fromRGB(0, 255, 180)
+hBtn.TextColor3 = currentTheme.accent
 hBtn.Font = Enum.Font.GothamBold
 hBtn.TextSize = 16
 hBtn.Active = true
 hBtn.Visible = false
 hBtn.Parent = gui
 local hbc = Instance.new("UICorner") hbc.CornerRadius = UDim.new(1, 0) hbc.Parent = hBtn
-local hbs = Instance.new("UIStroke") hbs.Color = Color3.fromRGB(0, 200, 140) hbs.Thickness = 1 hbs.Parent = hBtn
+local hbs = Instance.new("UIStroke") hbs.Color = currentTheme.accent hbs.Thickness = 1 hbs.Parent = hBtn
+themeRefs.hBtn = hBtn
+themeRefs.hBtnStroke = hbs
 
-flyControlGui = Instance.new("Frame")
-flyControlGui.Name = "FlyControls"
-flyControlGui.Size = UDim2.new(0, 100, 0, 100)
-flyControlGui.Position = UDim2.new(1, -120, 0.5, -50)
-flyControlGui.BackgroundTransparency = 1
-flyControlGui.Visible = false
-flyControlGui.Parent = gui
-
-local btnUp = Instance.new("TextButton")
-btnUp.Size = UDim2.new(0, 44, 0, 44)
-btnUp.Position = UDim2.new(0, 28, 0, 0)
-btnUp.BackgroundColor3 = Color3.fromRGB(16, 16, 20)
-btnUp.Text = "↑"
-btnUp.TextColor3 = Color3.fromRGB(0, 255, 180)
-btnUp.Font = Enum.Font.GothamBold
-btnUp.TextSize = 22
-btnUp.Parent = flyControlGui
-local buC = Instance.new("UICorner") buC.CornerRadius = UDim.new(1, 0) buC.Parent = btnUp
-local buS = Instance.new("UIStroke") buS.Color = Color3.fromRGB(0, 200, 140) buS.Parent = btnUp
-
-local btnDown = Instance.new("TextButton")
-btnDown.Size = UDim2.new(0, 44, 0, 44)
-btnDown.Position = UDim2.new(0, 28, 0, 56)
-btnDown.BackgroundColor3 = Color3.fromRGB(16, 16, 20)
-btnDown.Text = "↓"
-btnDown.TextColor3 = Color3.fromRGB(0, 255, 180)
-btnDown.Font = Enum.Font.GothamBold
-btnDown.TextSize = 22
-btnDown.Parent = flyControlGui
-local bdC = Instance.new("UICorner") bdC.CornerRadius = UDim.new(1, 0) bdC.Parent = btnDown
-local bdS = Instance.new("UIStroke") bdS.Color = Color3.fromRGB(0, 200, 140) bdS.Parent = btnDown
-
-btnUp.MouseButton1Down:Connect(function() flyUp = true end)
-btnUp.MouseButton1Up:Connect(function() flyUp = false end)
-btnUp.MouseLeave:Connect(function() flyUp = false end)
-btnDown.MouseButton1Down:Connect(function() flyDown = true end)
-btnDown.MouseButton1Up:Connect(function() flyDown = false end)
-btnDown.MouseLeave:Connect(function() flyDown = false end)
-
-makeDraggable(panel, title)
-makeDraggable(openBtn)
-makeDraggable(hBtn)
-makeDraggable(flyControlGui, btnUp)
-
-hBtn.MouseButton1Click:Connect(function() gotoPosition() end)
-
-UIS.InputBegan:Connect(function(input, gpe)
-    if gpe then return end
-    if not state.hotkeyH then return end
-    if input.KeyCode == Enum.KeyCode.H then gotoPosition() end
-end)
-
-closeBtn.MouseButton1Click:Connect(function()
-    panel.Visible = false
-    openBtn.Visible = true
-end)
-openBtn.MouseButton1Click:Connect(function()
-    panel.Visible = true
-    openBtn.Visible = false
-end)
-
--- ================= UNLOAD =================
-local function unloadScript()
-    if state.unloaded then return end
-    state.unloaded = true
-    print("[HAMUY] unloading script...")
-
-    pcall(setFly, false)
-    pcall(setNoclip, false)
-    pcall(setInfSlide, false)
-    pcall(setBhop, false)
-    pcall(setESP, false)
-    pcall(setAntiLag, false)
-    pcall(setAntiAFK, false)
-    if flyConn then pcall(function() flyConn:Disconnect() end) flyConn = nil end
-    if flyBV then pcall(function() flyBV:Destroy() end) flyBV = nil end
-    if flyBG then pcall(function() flyBG:Destroy() end) flyBG = nil end
-    if noclipConn then pcall(function() noclipConn:Disconnect() end) noclipConn = nil end
-    if slideConn then pcall(function() slideConn:Disconnect() end) slideConn = nil end
-    if bhopConn then pcall(function() bhopConn:Disconnect() end) bhopConn = nil end
-    if espConn then pcall(function() espConn:Disconnect() end) espConn = nil end
-    if afkConn then pcall(function() afkConn:Disconnect() end) afkConn = nil end
-
-    pcall(resetCharacterState)
-
-    pcall(function() gui:Destroy() end)
-    for _, p in ipairs(Players:GetPlayers()) do
-        local hrp = p.Character and p.Character:FindFirstChild("HumanoidRootPart")
-        local bb = hrp and hrp:FindFirstChild("HAMUY_ESP")
-        if bb then bb:Destroy() end
-    end
-
-    print("[HAMUY] script unloaded.")
-end
-
-unloadBtn.MouseButton1Click:Connect(unloadScript)
-
-loadPersisted()
-
-local function reapplyAfterSpawn()
-    if state.unloaded then return end
-    task.wait(0.4)
-    hookedSpeed, clearedConns, hookedHealth = false, false, false
-    resetCharacterState()
-    applyNormalJump()
-    pcall(runBypass)
-    pcall(hookKick)
-    if state.noclip then setNoclip(true) end
-    if state.fly then setFly(true) end
-    if state.slide then setInfSlide(true) end
-    if state.bhop then setBhop(true) end
-end
-lp.CharacterAdded:Connect(reapplyAfterSpawn)
-
-task.spawn(function()
-    if state.unloaded then return end
-    task.wait(0.5)
-    resetCharacterState()
-    applyNormalJump()
-    pcall(runBypass)
-    pcall(hookKick)
-    pcall(watchRejoin)
-    pcall(setAntiAFK, true)
-end)
-
--- guard 0.1s: gravity + jump normal
-task.spawn(function()
-    while not state.unloaded do
-        task.wait(0.1)
-        applyNormalGravity()
-        applyNormalJump()
-    end
-end)
-
-pcall(function()
-    queue_on_teleport(string.format([[loadstring(game:HttpGet("%s?t=" .. os.time()))()]], cfg.raw_url))
-end)
-pcall(function()
-    if syn and syn.queue_on_teleport then
-        syn.queue_on_teleport(string.format([[loadstring(game:HttpGet("%s?t=" .. os.time()))()]], cfg.raw_url))
-    end
-end)
-
-print("[HAMUY] loaded — SCRIPT BY AVEL")
+bhopBtn = Instance.new("TextButton")
+bhopBtn.Name = "BhopToggle"
+bhopBtn.Size = UDim2.new(0, 86, 0, 30)
+bhopBtn.Position = UDim2.new(0, 30, 0, 110)
+bhopBtn.BackgroundColor3 = currentTheme.rowOff
+bhopBtn.
