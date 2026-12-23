@@ -1,6 +1,6 @@
 -- VEL_Simple.lua — AVEL build, ollie bench
 -- gui: HAMUY // SCRIPT BY AVEL
--- toggle panel -> tombol floating; floating -> on/off; + theme
+-- toggle panel -> tombol floating; floating -> on/off; + theme (fixed)
 
 local cfg = {
     save_file = "vel_savedpos.txt",
@@ -49,7 +49,7 @@ local THEMES = {
 }
 
 local currentTheme = THEMES[1]
-local themeRefs = {}
+local themeRefs = { sideButtons = {}, rows = {} }
 
 -- ================= NORMAL JUMP + CAMERA + GRAVITY =================
 local function applyNormalGravity()
@@ -715,12 +715,12 @@ local function applyTheme(theme)
     if r.openBtnStroke then r.openBtnStroke.Color = theme.accent end
     if r.hBtn then r.hBtn.BackgroundColor3 = theme.bg end
     if r.hBtnStroke then r.hBtnStroke.Color = theme.accent end
-    for _, item in ipairs(r.sideButtons or {}) do
+    for _, item in ipairs(r.sideButtons) do
         item.btn.BackgroundColor3 = theme.tab
         item.btn.TextColor3 = theme.tabText
         if item.ind then item.ind.BackgroundColor3 = theme.accent end
     end
-    for _, item in ipairs(r.rows or {}) do
+    for _, item in ipairs(r.rows) do
         item.frame.BackgroundColor3 = theme.row
         item.label.TextColor3 = theme.text
         if item.sw then
@@ -974,7 +974,7 @@ for i, cat in ipairs(categoryData) do
     ind.Parent = sb
     sb.MouseButton1Click:Connect(function() renderCategory(i) end)
     table.insert(sideButtons, sb)
-    table.insert(themeRefs.sideButtons or {}, { btn = sb, ind = ind })
+    table.insert(themeRefs.sideButtons, { btn = sb, ind = ind })
 end
 
 renderCategory(1)
@@ -1016,4 +1016,178 @@ bhopBtn.Name = "BhopToggle"
 bhopBtn.Size = UDim2.new(0, 86, 0, 30)
 bhopBtn.Position = UDim2.new(0, 30, 0, 110)
 bhopBtn.BackgroundColor3 = currentTheme.rowOff
-bhopBtn.
+bhopBtn.Text = "BHOP OFF"
+bhopBtn.TextColor3 = currentTheme.text
+bhopBtn.Font = Enum.Font.GothamBold
+bhopBtn.TextSize = 11
+bhopBtn.Active = true
+bhopBtn.Visible = false
+bhopBtn.Parent = gui
+local bbc = Instance.new("UICorner") bbc.CornerRadius = UDim.new(0, 6) bbc.Parent = bhopBtn
+local bbs = Instance.new("UIStroke") bbs.Color = currentTheme.stroke bbs.Thickness = 1 bbs.Parent = bhopBtn
+
+slideBtn = Instance.new("TextButton")
+slideBtn.Name = "SlideToggle"
+slideBtn.Size = UDim2.new(0, 86, 0, 30)
+slideBtn.Position = UDim2.new(0, 120, 0, 110)
+slideBtn.BackgroundColor3 = currentTheme.rowOff
+slideBtn.Text = "SLIDE OFF"
+slideBtn.TextColor3 = currentTheme.text
+slideBtn.Font = Enum.Font.GothamBold
+slideBtn.TextSize = 11
+slideBtn.Active = true
+slideBtn.Visible = false
+slideBtn.Parent = gui
+local sbc2 = Instance.new("UICorner") sbc2.CornerRadius = UDim.new(0, 6) sbc2.Parent = slideBtn
+local sbs2 = Instance.new("UIStroke") sbs2.Color = currentTheme.stroke sbs2.Thickness = 1 sbs2.Parent = slideBtn
+
+bhopBtn.MouseButton1Click:Connect(function()
+    setBhop(not state.bhop)
+end)
+slideBtn.MouseButton1Click:Connect(function()
+    setInfSlide(not state.slide)
+end)
+
+flyControlGui = Instance.new("Frame")
+flyControlGui.Name = "FlyControls"
+flyControlGui.Size = UDim2.new(0, 100, 0, 100)
+flyControlGui.Position = UDim2.new(1, -120, 0.5, -50)
+flyControlGui.BackgroundTransparency = 1
+flyControlGui.Visible = false
+flyControlGui.Parent = gui
+
+local btnUp = Instance.new("TextButton")
+btnUp.Size = UDim2.new(0, 44, 0, 44)
+btnUp.Position = UDim2.new(0, 28, 0, 0)
+btnUp.BackgroundColor3 = currentTheme.bg
+btnUp.Text = "↑"
+btnUp.TextColor3 = currentTheme.accent
+btnUp.Font = Enum.Font.GothamBold
+btnUp.TextSize = 22
+btnUp.Parent = flyControlGui
+local buC = Instance.new("UICorner") buC.CornerRadius = UDim.new(1, 0) buC.Parent = btnUp
+local buS = Instance.new("UIStroke") buS.Color = currentTheme.accent buS.Parent = btnUp
+
+local btnDown = Instance.new("TextButton")
+btnDown.Size = UDim2.new(0, 44, 0, 44)
+btnDown.Position = UDim2.new(0, 28, 0, 56)
+btnDown.BackgroundColor3 = currentTheme.bg
+btnDown.Text = "↓"
+btnDown.TextColor3 = currentTheme.accent
+btnDown.Font = Enum.Font.GothamBold
+btnDown.TextSize = 22
+btnDown.Parent = flyControlGui
+local bdC = Instance.new("UICorner") bdC.CornerRadius = UDim.new(1, 0) bdC.Parent = btnDown
+local bdS = Instance.new("UIStroke") bdS.Color = currentTheme.accent bdS.Parent = btnDown
+
+btnUp.MouseButton1Down:Connect(function() flyUp = true end)
+btnUp.MouseButton1Up:Connect(function() flyUp = false end)
+btnUp.MouseLeave:Connect(function() flyUp = false end)
+btnDown.MouseButton1Down:Connect(function() flyDown = true end)
+btnDown.MouseButton1Up:Connect(function() flyDown = false end)
+btnDown.MouseLeave:Connect(function() flyDown = false end)
+
+makeDraggable(panel, title)
+makeDraggable(openBtn)
+makeDraggable(hBtn)
+makeDraggable(bhopBtn)
+makeDraggable(slideBtn)
+makeDraggable(flyControlGui, btnUp)
+
+hBtn.MouseButton1Click:Connect(function() gotoPosition() end)
+
+UIS.InputBegan:Connect(function(input, gpe)
+    if gpe then return end
+    if not state.hotkeyH then return end
+    if input.KeyCode == Enum.KeyCode.H then gotoPosition() end
+end)
+
+closeBtn.MouseButton1Click:Connect(function()
+    panel.Visible = false
+    openBtn.Visible = true
+end)
+openBtn.MouseButton1Click:Connect(function()
+    panel.Visible = true
+    openBtn.Visible = false
+end)
+
+-- ================= UNLOAD =================
+local function unloadScript()
+    if state.unloaded then return end
+    state.unloaded = true
+    print("[HAMUY] unloading script...")
+
+    pcall(setFly, false)
+    pcall(setNoclip, false)
+    pcall(setInfSlide, false)
+    pcall(setBhop, false)
+    pcall(setESP, false)
+    pcall(setAntiLag, false)
+    pcall(setAntiAFK, false)
+    if flyConn then pcall(function() flyConn:Disconnect() end) flyConn = nil end
+    if flyBV then pcall(function() flyBV:Destroy() end) flyBV = nil end
+    if flyBG then pcall(function() flyBG:Destroy() end) flyBG = nil end
+    if noclipConn then pcall(function() noclipConn:Disconnect() end) noclipConn = nil end
+    if slideConn then pcall(function() slideConn:Disconnect() end) slideConn = nil end
+    if bhopConn then pcall(function() bhopConn:Disconnect() end) bhopConn = nil end
+    if espConn then pcall(function() espConn:Disconnect() end) espConn = nil end
+    if afkConn then pcall(function() afkConn:Disconnect() end) afkConn = nil end
+
+    pcall(resetCharacterState)
+
+    pcall(function() gui:Destroy() end)
+    for _, p in ipairs(Players:GetPlayers()) do
+        local hrp = p.Character and p.Character:FindFirstChild("HumanoidRootPart")
+        local bb = hrp and hrp:FindFirstChild("HAMUY_ESP")
+        if bb then bb:Destroy() end
+    end
+
+    print("[HAMUY] script unloaded.")
+end
+
+unloadBtn.MouseButton1Click:Connect(unloadScript)
+
+loadPersisted()
+
+local function reapplyAfterSpawn()
+    if state.unloaded then return end
+    task.wait(0.4)
+    clearedConns = false
+    resetCharacterState()
+    applyNormalJump()
+    pcall(runBypass)
+    pcall(hookKick)
+    if state.noclip then setNoclip(true) end
+    if state.fly then setFly(true) end
+end
+lp.CharacterAdded:Connect(reapplyAfterSpawn)
+
+task.spawn(function()
+    if state.unloaded then return end
+    task.wait(0.5)
+    resetCharacterState()
+    applyNormalJump()
+    pcall(runBypass)
+    pcall(hookKick)
+    pcall(watchRejoin)
+    pcall(setAntiAFK, true)
+end)
+
+task.spawn(function()
+    while not state.unloaded do
+        task.wait(0.1)
+        applyNormalGravity()
+        applyNormalJump()
+    end
+end)
+
+pcall(function()
+    queue_on_teleport(string.format([[loadstring(game:HttpGet("%s?t=" .. os.time()))()]], cfg.raw_url))
+end)
+pcall(function()
+    if syn and syn.queue_on_teleport then
+        syn.queue_on_teleport(string.format([[loadstring(game:HttpGet("%s?t=" .. os.time()))()]], cfg.raw_url))
+    end
+end)
+
+print("[HAMUY] loaded — SCRIPT BY AVEL")
