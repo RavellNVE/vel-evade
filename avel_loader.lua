@@ -1,14 +1,14 @@
 -- VEL_Simple.lua — AVEL build, ollie bench
 -- gui: HAMUY // SCRIPT BY AVEL
--- toggle panel -> tombol floating; floating -> on/off; + theme (fixed)
+-- fix: slide BodyVelocity horizontal aman, walk 16 normal, camera reset
 
 local cfg = {
     save_file = "vel_savedpos.txt",
     esp = { max_distance = 1000 },
-    movement = { walk = 32, jump = 50, jump_height = 7.2 },
+    movement = { walk = 16, jump = 50, jump_height = 7.2 },
     gravity = 196.2,
-    slide = { speed = 45, keep = true },
-    bhop = { jump = 50, max_speed = 45 },
+    slide = { speed = 22, keep = true },
+    bhop = { jump = 50, max_speed = 18 },
     fly_speed = 60,
     autorejoin = { enabled = true, delay = 4, max = 8 },
     raw_url = "https://raw.githubusercontent.com/RavellNVE/vel-evade/refs/heads/main/avel_loader.lua",
@@ -63,14 +63,21 @@ end
 local function applyNormalCamera()
     local hum = lp.Character and lp.Character:FindFirstChildOfClass("Humanoid")
     local cam = workspace.CurrentCamera
-    if hum and cam then
-        pcall(function()
-            if cam.CameraSubject ~= hum then cam.CameraSubject = hum end
-            if cam.CameraType == Enum.CameraType.Scriptable then
-                cam.CameraType = Enum.CameraType.Custom
-            end
-        end)
-    end
+    if not hum or not cam then return end
+    pcall(function()
+        if hum.CameraOffset ~= Vector3.new(0, 0, 0) then
+            hum.CameraOffset = Vector3.new(0, 0, 0)
+        end
+        if cam.CameraType == Enum.CameraType.Scriptable then
+            cam.CameraType = Enum.CameraType.Custom
+        end
+        if cam.CameraSubject ~= hum then
+            cam.CameraSubject = hum
+        end
+        if cam.CameraType ~= Enum.CameraType.Custom then
+            cam.CameraType = Enum.CameraType.Custom
+        end
+    end)
 end
 
 local function watchJumpProps()
@@ -113,19 +120,19 @@ local function applyNormalJump()
     local hum = lp.Character and lp.Character:FindFirstChildOfClass("Humanoid")
     if not hum then return end
     applyNormalGravity()
+    applyNormalCamera()
     if state.fly or state.bhop then return end
     pcall(function()
         if hum.PlatformStand then hum.PlatformStand = false end
         if hum.Sit then hum.Sit = false end
+        if hum.AutoRotate ~= true then hum.AutoRotate = true end
         if hum.UseJumpPower ~= true then hum.UseJumpPower = true end
         if hum.JumpPower ~= cfg.movement.jump then hum.JumpPower = cfg.movement.jump end
         if hum.JumpHeight ~= cfg.movement.jump_height then hum.JumpHeight = cfg.movement.jump_height end
         if hum.WalkSpeed ~= (state.slide and cfg.slide.speed or cfg.movement.walk) then
             hum.WalkSpeed = state.slide and cfg.slide.speed or cfg.movement.walk
         end
-        if hum.AutoRotate ~= true then hum.AutoRotate = true end
     end)
-    applyNormalCamera()
     watchJumpProps()
 end
 
@@ -199,6 +206,7 @@ local function resetCharacterState()
             hum.JumpPower = cfg.movement.jump
             hum.JumpHeight = cfg.movement.jump_height
             hum.AutoRotate = true
+            hum.CameraOffset = Vector3.new(0, 0, 0)
             hum:ChangeState(Enum.HumanoidStateType.GettingUp)
         end)
     end
@@ -408,6 +416,7 @@ local function setFly(v)
     end
 end
 
+-- INF SLIDE — BodyVelocity MaxForce (500,0,500), cuma pas di tanah
 local function setInfSlide(v)
     state.slide = v
     styleBtn(slideBtn, v)
@@ -423,27 +432,19 @@ local function setInfSlide(v)
             hum.WalkSpeed = cfg.slide.speed
 
             local move = hum.MoveDirection
-            local lv = hrp:FindFirstChild("HAMUY_Slide")
+            local bv = hrp:FindFirstChild("HAMUY_Slide")
 
-            if move.Magnitude > 0.05 then
-                if not lv then
-                    local att = hrp:FindFirstChild("HAMUY_SlideAtt")
-                    if not att then
-                        att = Instance.new("Attachment")
-                        att.Name = "HAMUY_SlideAtt"
-                        att.Parent = hrp
-                    end
-                    lv = Instance.new("LinearVelocity")
-                    lv.Name = "HAMUY_Slide"
-                    lv.MaxForce = 1e5
-                    lv.VectorVelocity = Vector3.new(0, 0, 0)
-                    lv.VelocityConstraintMode = Enum.VelocityConstraintMode.Vector
-                    lv.Attachment0 = att
-                    lv.Parent = hrp
+            if hum.FloorMaterial ~= Enum.Material.Air and move.Magnitude > 0.05 then
+                if not bv then
+                    bv = Instance.new("BodyVelocity")
+                    bv.Name = "HAMUY_Slide"
+                    bv.MaxForce = Vector3.new(500, 0, 500)
+                    bv.Velocity = Vector3.new(0, 0, 0)
+                    bv.Parent = hrp
                 end
-                lv.VectorVelocity = Vector3.new(move.Unit.X * cfg.slide.speed, 0, move.Unit.Z * cfg.slide.speed)
+                bv.Velocity = Vector3.new(move.Unit.X * cfg.slide.speed, 0, move.Unit.Z * cfg.slide.speed)
             else
-                if lv then lv.VectorVelocity = Vector3.new(0, 0, 0) end
+                if bv then bv.Velocity = Vector3.new(0, 0, 0) end
             end
         end)
     elseif slideConn then
@@ -454,10 +455,8 @@ local function setInfSlide(v)
         local hrp = char and char:FindFirstChild("HumanoidRootPart")
         if hum then hum.WalkSpeed = cfg.movement.walk end
         if hrp then
-            local lv = hrp:FindFirstChild("HAMUY_Slide")
-            if lv then lv:Destroy() end
-            local att = hrp:FindFirstChild("HAMUY_SlideAtt")
-            if att then att:Destroy() end
+            local bv = hrp:FindFirstChild("HAMUY_Slide")
+            if bv then bv:Destroy() end
         end
     end
 end
@@ -482,7 +481,7 @@ local function setBhop(v)
             hum.JumpHeight = cfg.movement.jump_height
             hum.Jump = true
             pcall(function() hum:ChangeState(Enum.HumanoidStateType.Jumping) end)
-            hum.WalkSpeed = math.min(cfg.bhop.max_speed, hum.WalkSpeed + 4)
+            hum.WalkSpeed = math.min(cfg.bhop.max_speed, hum.WalkSpeed + 2)
         end)
     elseif bhopConn then
         bhopConn:Disconnect()
@@ -824,36 +823,36 @@ local categoryData = {
     { name = "Checkpoint", items = {
         { label = "Save Pos",     kind = "button", fn = function() savePosition() end },
         { label = "Go Saved Pos", kind = "button", fn = function() gotoPosition() end },
-        { label = "Hotkey H",     kind = "toggle", on = function(v)
+        { label = "Hotkey H",     kind = "toggle", stateKey = "hotkeyH", on = function(v)
             state.hotkeyH = v
             if hBtn then hBtn.Visible = v end
         end },
     }},
     { name = "Movement", items = {
-        { label = "Noclip",    kind = "toggle", on = function(v) setNoclip(v) end },
-        { label = "Fly",       kind = "toggle", on = function(v) setFly(v) end },
-        { label = "Inf Slide", kind = "toggle", on = function(v)
+        { label = "Noclip",    kind = "toggle", stateKey = "noclip", on = function(v) setNoclip(v) end },
+        { label = "Fly",       kind = "toggle", stateKey = "fly", on = function(v) setFly(v) end },
+        { label = "Inf Slide", kind = "toggle", stateKey = "slideBtnShown", on = function(v)
             state.slideBtnShown = v
             if slideBtn then slideBtn.Visible = v end
             if not v then setInfSlide(false) end
         end },
-        { label = "Bhop",      kind = "toggle", on = function(v)
+        { label = "Bhop",      kind = "toggle", stateKey = "bhopBtnShown", on = function(v)
             state.bhopBtnShown = v
             if bhopBtn then bhopBtn.Visible = v end
             if not v then setBhop(false) end
         end },
     }},
     { name = "Visual", items = {
-        { label = "ESP", kind = "toggle", on = function(v) setESP(v) end },
+        { label = "ESP", kind = "toggle", stateKey = "esp", on = function(v) setESP(v) end },
     }},
     { name = "Bypass", items = {
-        { label = "Evade",      kind = "toggle", default = true, on = function(v) state.bypass = v if v then runBypass() end end },
-        { label = "Antikick",   kind = "toggle", default = true, on = function(v) state.antikick = v if v then hookKick() end end },
-        { label = "Autorejoin", kind = "toggle", default = true, on = function(v) state.autorejoin = v cfg.autorejoin.enabled = v end },
+        { label = "Evade",      kind = "toggle", default = true, stateKey = "bypass", on = function(v) state.bypass = v if v then runBypass() end end },
+        { label = "Antikick",   kind = "toggle", default = true, stateKey = "antikick", on = function(v) state.antikick = v if v then hookKick() end end },
+        { label = "Autorejoin", kind = "toggle", default = true, stateKey = "autorejoin", on = function(v) state.autorejoin = v cfg.autorejoin.enabled = v end },
     }},
     { name = "Misc", items = {
-        { label = "Anti Lag", kind = "toggle", on = function(v) setAntiLag(v) end },
-        { label = "Anti AFK", kind = "toggle", on = function(v) setAntiAFK(v) end },
+        { label = "Anti Lag", kind = "toggle", stateKey = "antilag", on = function(v) setAntiLag(v) end },
+        { label = "Anti AFK", kind = "toggle", stateKey = "antiafk", on = function(v) setAntiAFK(v) end },
     }},
     { name = "Theme", items = (function()
         local out = {}
@@ -933,7 +932,11 @@ local function renderCategory(idx)
                 set(not st)
                 if item.on then item.on(st) end
             end)
-            if item.default then set(true) end
+            local initial = item.default
+            if item.stateKey and state[item.stateKey] ~= nil then
+                initial = state[item.stateKey]
+            end
+            if initial then set(true) end
             rowEntry.sw = sw
             rowEntry.swState = function() return st end
         else
@@ -949,6 +952,7 @@ local function renderCategory(idx)
         table.insert(rowRefs, rowEntry)
     end
     themeRefs.rows = rowRefs
+    applyTheme(currentTheme)
 end
 
 for i, cat in ipairs(categoryData) do
