@@ -1,24 +1,16 @@
 -- VEL_Simple.lua — AVEL build, ollie bench
 -- gui: HAMUY // SCRIPT BY AVEL
--- fix: slide BodyVelocity horizontal aman, walk 16 normal, camera reset
+-- script TIDAK nyentuh physics / humanoid / kamera — biar Evade & Roblox normal
 
 local cfg = {
     save_file = "vel_savedpos.txt",
     esp = { max_distance = 1000 },
-    movement = { walk = 16, jump = 50, jump_height = 7.2 },
-    gravity = 196.2,
-    slide = { speed = 22, keep = true },
-    bhop = { jump = 50, max_speed = 18 },
-    fly_speed = 60,
-    autorejoin = { enabled = true, delay = 4, max = 8 },
     raw_url = "https://raw.githubusercontent.com/RavellNVE/vel-evade/refs/heads/main/avel_loader.lua",
 }
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UIS = game:GetService("UserInputService")
-local TS = game:GetService("TeleportService")
-local RS = game:GetService("ReplicatedStorage")
 local Lighting = game:GetService("Lighting")
 local lp = Players.LocalPlayer
 
@@ -27,15 +19,6 @@ local state = {
     esp = false,
     antilag = false,
     antiafk = false,
-    bypass = true,
-    antikick = true,
-    autorejoin = true,
-    fly = false,
-    noclip = false,
-    slide = false,
-    slideBtnShown = false,
-    bhop = false,
-    bhopBtnShown = false,
     unloaded = false,
 }
 
@@ -50,91 +33,6 @@ local THEMES = {
 
 local currentTheme = THEMES[1]
 local themeRefs = { sideButtons = {}, rows = {} }
-
--- ================= NORMAL JUMP + CAMERA + GRAVITY =================
-local function applyNormalGravity()
-    pcall(function()
-        if workspace.Gravity ~= cfg.gravity then
-            workspace.Gravity = cfg.gravity
-        end
-    end)
-end
-
-local function applyNormalCamera()
-    local hum = lp.Character and lp.Character:FindFirstChildOfClass("Humanoid")
-    local cam = workspace.CurrentCamera
-    if not hum or not cam then return end
-    pcall(function()
-        if hum.CameraOffset ~= Vector3.new(0, 0, 0) then
-            hum.CameraOffset = Vector3.new(0, 0, 0)
-        end
-        if cam.CameraType == Enum.CameraType.Scriptable then
-            cam.CameraType = Enum.CameraType.Custom
-        end
-        if cam.CameraSubject ~= hum then
-            cam.CameraSubject = hum
-        end
-        if cam.CameraType ~= Enum.CameraType.Custom then
-            cam.CameraType = Enum.CameraType.Custom
-        end
-    end)
-end
-
-local function watchJumpProps()
-    local hum = lp.Character and lp.Character:FindFirstChildOfClass("Humanoid")
-    if not hum then return end
-    if hum:GetAttribute("HAMUY_Watch") then return end
-    hum:SetAttribute("HAMUY_Watch", true)
-
-    hum:GetPropertyChangedSignal("JumpPower"):Connect(function()
-        if state.fly or state.bhop then return end
-        if hum.JumpPower ~= cfg.movement.jump then
-            pcall(function() hum.JumpPower = cfg.movement.jump end)
-        end
-    end)
-    hum:GetPropertyChangedSignal("JumpHeight"):Connect(function()
-        if state.fly or state.bhop then return end
-        if hum.JumpHeight ~= cfg.movement.jump_height then
-            pcall(function() hum.JumpHeight = cfg.movement.jump_height end)
-        end
-    end)
-    hum:GetPropertyChangedSignal("UseJumpPower"):Connect(function()
-        if state.fly or state.bhop then return end
-        if hum.UseJumpPower ~= true then
-            pcall(function() hum.UseJumpPower = true end)
-        end
-    end)
-
-    if not workspace:GetAttribute("HAMUY_GravWatch") then
-        workspace:SetAttribute("HAMUY_GravWatch", true)
-        workspace:GetPropertyChangedSignal("Gravity"):Connect(function()
-            if state.fly then return end
-            if workspace.Gravity ~= cfg.gravity then
-                pcall(function() workspace.Gravity = cfg.gravity end)
-            end
-        end)
-    end
-end
-
-local function applyNormalJump()
-    local hum = lp.Character and lp.Character:FindFirstChildOfClass("Humanoid")
-    if not hum then return end
-    applyNormalGravity()
-    applyNormalCamera()
-    if state.fly or state.bhop then return end
-    pcall(function()
-        if hum.PlatformStand then hum.PlatformStand = false end
-        if hum.Sit then hum.Sit = false end
-        if hum.AutoRotate ~= true then hum.AutoRotate = true end
-        if hum.UseJumpPower ~= true then hum.UseJumpPower = true end
-        if hum.JumpPower ~= cfg.movement.jump then hum.JumpPower = cfg.movement.jump end
-        if hum.JumpHeight ~= cfg.movement.jump_height then hum.JumpHeight = cfg.movement.jump_height end
-        if hum.WalkSpeed ~= (state.slide and cfg.slide.speed or cfg.movement.walk) then
-            hum.WalkSpeed = state.slide and cfg.slide.speed or cfg.movement.walk
-        end
-    end)
-    watchJumpProps()
-end
 
 -- ================= SAVE POS + AUTO NOCLIP =================
 local savedPosition = nil
@@ -164,10 +62,9 @@ local function tempNoclip(seconds)
     for _, p in ipairs(char:GetDescendants()) do
         if p:IsA("BasePart") then p.CanCollide = false end
     end
-    task.delay(seconds or 1.5, function()
+    task.delay(seconds or 1.0, function()
         local c = lp.Character
         if not c then return end
-        if state.noclip then return end
         for _, p in ipairs(c:GetDescendants()) do
             if p:IsA("BasePart") then p.CanCollide = true end
         end
@@ -187,308 +84,8 @@ local function gotoPosition()
     local hrp = lp.Character and lp.Character:FindFirstChild("HumanoidRootPart")
     if not hrp then return end
     hrp.CFrame = savedPosition
-    tempNoclip(1.5)
+    tempNoclip(1.0)
     print("[HAMUY] teleported to saved pos")
-end
-
--- ================= RESET CHAR STATE =================
-local function resetCharacterState()
-    local char = lp.Character
-    if not char then return end
-    local hum = char:FindFirstChildOfClass("Humanoid")
-    local hrp = char:FindFirstChild("HumanoidRootPart")
-    if hum then
-        pcall(function()
-            hum.PlatformStand = false
-            hum.Sit = false
-            hum.WalkSpeed = cfg.movement.walk
-            hum.UseJumpPower = true
-            hum.JumpPower = cfg.movement.jump
-            hum.JumpHeight = cfg.movement.jump_height
-            hum.AutoRotate = true
-            hum.CameraOffset = Vector3.new(0, 0, 0)
-            hum:ChangeState(Enum.HumanoidStateType.GettingUp)
-        end)
-    end
-    if hrp then
-        for _, v in ipairs(hrp:GetChildren()) do
-            if v:IsA("BodyVelocity") or v:IsA("BodyGyro")
-            or v:IsA("BodyPosition") or v:IsA("BodyForce")
-            or v:IsA("LinearVelocity") then
-                v:Destroy()
-            end
-        end
-    end
-    applyNormalGravity()
-    applyNormalCamera()
-end
-
--- ================= BYPASS =================
-local clearedConns = false
-local hookedRemotes = {}
-
-local function clearFlags()
-    pcall(function()
-        for _, v in pairs(getgenv() or {}) do
-            if type(v) == "table" and rawget(v, "_flags") then rawset(v, "_flags", {}) end
-        end
-    end)
-end
-
-local function clearACConnections()
-    if clearedConns then return end
-    clearedConns = true
-    local hum = lp.Character and lp.Character:FindFirstChild("Humanoid")
-    if hum and getconnections then
-        for _, ev in ipairs({hum.HealthChanged, hum.StateChanged, hum.Died}) do
-            pcall(function()
-                for _, c in getconnections(ev) do
-                    if c.Function then c:Disconnect() end
-                end
-            end)
-        end
-    end
-end
-
-local function hookKickRemotes()
-    for _, container in ipairs({RS, game:GetService("ReplicatedFirst"), workspace}) do
-        for _, obj in ipairs(container:GetDescendants()) do
-            if (obj:IsA("RemoteEvent") or obj:IsA("RemoteFunction")) and not hookedRemotes[obj] then
-                local n = obj.Name:lower()
-                if n:find("kick") or n:find("ban") or n:find("remove")
-                or n:find("flag") or n:find("detect") or n:find("report") then
-                    hookedRemotes[obj] = true
-                    pcall(function()
-                        if obj:IsA("RemoteEvent") then
-                            hookfunction(obj.FireServer, function(self, ...)
-                                warn("[HAMUY] blocked remote:", obj:GetFullName())
-                                return nil
-                            end)
-                        end
-                    end)
-                end
-            end
-        end
-    end
-end
-
-local function runBypass()
-    if not state.bypass then return end
-    clearFlags()
-    clearACConnections()
-    hookKickRemotes()
-end
-
-local function hookKick()
-    if not state.antikick then return end
-    pcall(function()
-        hookfunction(lp.Kick, function() warn("[HAMUY] kick blocked") return nil end)
-    end)
-end
-
-local rejoinAttempts = 0
-local function doRejoin()
-    if state.unloaded then return end
-    if not state.autorejoin or not cfg.autorejoin.enabled then return end
-    if rejoinAttempts >= cfg.autorejoin.max then return end
-    rejoinAttempts += 1
-    task.wait(cfg.autorejoin.delay)
-    pcall(function() TS:Teleport(game.PlaceId, lp) end)
-end
-
-local function watchRejoin()
-    lp.OnTeleport:Connect(doRejoin)
-    Players.PlayerRemoving:Connect(function(p) if p == lp then doRejoin() end end)
-end
-
--- ================= MOVEMENT =================
-local noclipConn = nil
-local flyConn, flyBV, flyBG = nil, nil, nil
-local flyUp, flyDown = false, false
-local flyControlGui = nil
-local slideConn = nil
-local bhopConn = nil
-local bhopBtn = nil
-local slideBtn = nil
-
-local function styleBtn(btn, on)
-    if not btn then return end
-    local th = currentTheme
-    if on then
-        btn.Text = (btn == bhopBtn) and "BHOP ON" or "SLIDE ON"
-        btn.BackgroundColor3 = Color3.fromRGB(0, 130, 90)
-        btn.TextColor3 = Color3.fromRGB(255, 255, 255)
-        local st = btn:FindFirstChildOfClass("UIStroke")
-        if st then st.Color = th.accent end
-    else
-        btn.Text = (btn == bhopBtn) and "BHOP OFF" or "SLIDE OFF"
-        btn.BackgroundColor3 = th.rowOff
-        btn.TextColor3 = th.text
-        local st = btn:FindFirstChildOfClass("UIStroke")
-        if st then st.Color = th.stroke end
-    end
-end
-
-local function setNoclip(v)
-    state.noclip = v
-    if v then
-        if noclipConn then return end
-        noclipConn = RunService.Stepped:Connect(function()
-            if state.unloaded then return end
-            local char = lp.Character
-            if not char then return end
-            for _, p in ipairs(char:GetDescendants()) do
-                if p:IsA("BasePart") then p.CanCollide = false end
-            end
-        end)
-    elseif noclipConn then
-        noclipConn:Disconnect()
-        noclipConn = nil
-        local char = lp.Character
-        if char then
-            for _, p in ipairs(char:GetDescendants()) do
-                if p:IsA("BasePart") then p.CanCollide = true end
-            end
-        end
-    end
-end
-
-local function setFly(v)
-    state.fly = v
-    if v then
-        local char = lp.Character
-        local hrp = char and char:FindFirstChild("HumanoidRootPart")
-        local hum = char and char:FindFirstChild("Humanoid")
-        if not hrp or not hum then return end
-
-        flyBV = Instance.new("BodyVelocity")
-        flyBV.MaxForce = Vector3.new(1e5, 1e5, 1e5)
-        flyBV.Velocity = Vector3.new(0, 0, 0)
-        flyBV.Parent = hrp
-
-        flyBG = Instance.new("BodyGyro")
-        flyBG.MaxTorque = Vector3.new(1e5, 1e5, 1e5)
-        flyBG.P = 10000
-        flyBG.D = 500
-        flyBG.Parent = hrp
-
-        hum.PlatformStand = true
-        if flyControlGui then flyControlGui.Visible = true end
-
-        flyConn = RunService.RenderStepped:Connect(function()
-            if state.unloaded then return end
-            local c = lp.Character
-            local h = c and c:FindFirstChild("HumanoidRootPart")
-            local humanoid = c and c:FindFirstChild("Humanoid")
-            if not h or not humanoid then return end
-            local cam = workspace.CurrentCamera
-            local dir = Vector3.new(0, 0, 0)
-
-            local move = humanoid.MoveDirection
-            if move.Magnitude > 0.05 then dir += move.Unit * cfg.fly_speed end
-
-            for _, key in ipairs(UIS:GetKeysPressed()) do
-                if key.KeyCode == Enum.KeyCode.W then dir += cam.CFrame.LookVector end
-                if key.KeyCode == Enum.KeyCode.S then dir -= cam.CFrame.LookVector end
-                if key.KeyCode == Enum.KeyCode.A then dir -= cam.CFrame.RightVector end
-                if key.KeyCode == Enum.KeyCode.D then dir += cam.CFrame.RightVector end
-                if key.KeyCode == Enum.KeyCode.Space then dir += Vector3.new(0, 1, 0) * cfg.fly_speed end
-                if key.KeyCode == Enum.KeyCode.LeftShift then dir -= Vector3.new(0, 1, 0) * cfg.fly_speed end
-            end
-
-            if flyUp then dir += Vector3.new(0, cfg.fly_speed, 0) end
-            if flyDown then dir -= Vector3.new(0, cfg.fly_speed, 0) end
-
-            flyBV.Velocity = dir
-            flyBG.CFrame = cam.CFrame
-            humanoid.PlatformStand = true
-        end)
-    else
-        if flyConn then flyConn:Disconnect() flyConn = nil end
-        if flyBV then flyBV:Destroy() flyBV = nil end
-        if flyBG then flyBG:Destroy() flyBG = nil end
-        local hum = lp.Character and lp.Character:FindFirstChild("Humanoid")
-        if hum then hum.PlatformStand = false end
-        flyUp, flyDown = false, false
-        if flyControlGui then flyControlGui.Visible = false end
-        applyNormalJump()
-        applyNormalCamera()
-    end
-end
-
--- INF SLIDE — BodyVelocity MaxForce (500,0,500), cuma pas di tanah
-local function setInfSlide(v)
-    state.slide = v
-    styleBtn(slideBtn, v)
-    if v then
-        if slideConn then return end
-        slideConn = RunService.Heartbeat:Connect(function()
-            if state.unloaded then return end
-            local char = lp.Character
-            local hum = char and char:FindFirstChild("Humanoid")
-            local hrp = char and char:FindFirstChild("HumanoidRootPart")
-            if not hum or not hrp then return end
-
-            hum.WalkSpeed = cfg.slide.speed
-
-            local move = hum.MoveDirection
-            local bv = hrp:FindFirstChild("HAMUY_Slide")
-
-            if hum.FloorMaterial ~= Enum.Material.Air and move.Magnitude > 0.05 then
-                if not bv then
-                    bv = Instance.new("BodyVelocity")
-                    bv.Name = "HAMUY_Slide"
-                    bv.MaxForce = Vector3.new(500, 0, 500)
-                    bv.Velocity = Vector3.new(0, 0, 0)
-                    bv.Parent = hrp
-                end
-                bv.Velocity = Vector3.new(move.Unit.X * cfg.slide.speed, 0, move.Unit.Z * cfg.slide.speed)
-            else
-                if bv then bv.Velocity = Vector3.new(0, 0, 0) end
-            end
-        end)
-    elseif slideConn then
-        slideConn:Disconnect()
-        slideConn = nil
-        local char = lp.Character
-        local hum = char and char:FindFirstChild("Humanoid")
-        local hrp = char and char:FindFirstChild("HumanoidRootPart")
-        if hum then hum.WalkSpeed = cfg.movement.walk end
-        if hrp then
-            local bv = hrp:FindFirstChild("HAMUY_Slide")
-            if bv then bv:Destroy() end
-        end
-    end
-end
-
-local function setBhop(v)
-    state.bhop = v
-    styleBtn(bhopBtn, v)
-    if v then
-        if bhopConn then return end
-        bhopConn = RunService.Heartbeat:Connect(function()
-            if state.unloaded then return end
-            local char = lp.Character
-            local hum = char and char:FindFirstChild("Humanoid")
-            if not hum then return end
-
-            local move = hum.MoveDirection
-            if move.Magnitude <= 0.1 then return end
-            if hum.FloorMaterial == Enum.Material.Air then return end
-
-            hum.UseJumpPower = true
-            hum.JumpPower = cfg.bhop.jump
-            hum.JumpHeight = cfg.movement.jump_height
-            hum.Jump = true
-            pcall(function() hum:ChangeState(Enum.HumanoidStateType.Jumping) end)
-            hum.WalkSpeed = math.min(cfg.bhop.max_speed, hum.WalkSpeed + 2)
-        end)
-    elseif bhopConn then
-        bhopConn:Disconnect()
-        bhopConn = nil
-        local hum = lp.Character and lp.Character:FindFirstChild("Humanoid")
-        if hum then hum.WalkSpeed = cfg.movement.walk end
-    end
 end
 
 -- ================= ESP =================
@@ -709,7 +306,6 @@ local function applyTheme(theme)
     if r.sub then r.sub.TextColor3 = theme.sub end
     if r.divider then r.divider.BackgroundColor3 = theme.stroke end
     if r.closeBtn then r.closeBtn.BackgroundColor3 = theme.tab end
-    if r.unloadBtn then r.unloadBtn.BackgroundColor3 = Color3.fromRGB(60,16,16) end
     if r.openBtn then r.openBtn.BackgroundColor3 = theme.bg end
     if r.openBtnStroke then r.openBtnStroke.Color = theme.accent end
     if r.hBtn then r.hBtn.BackgroundColor3 = theme.bg end
@@ -727,8 +323,6 @@ local function applyTheme(theme)
             item.sw.BackgroundColor3 = on and theme.rowOn or theme.rowOff
         end
     end
-    if bhopBtn then styleBtn(bhopBtn, state.bhop) end
-    if slideBtn then styleBtn(slideBtn, state.slide) end
 end
 
 -- ================= GUI =================
@@ -738,7 +332,7 @@ gui.ResetOnSpawn = false
 gui.Parent = lp:WaitForChild("PlayerGui")
 
 local panel = Instance.new("Frame")
-panel.Size = UDim2.new(0, 360, 0, 300)
+panel.Size = UDim2.new(0, 360, 0, 260)
 panel.Position = UDim2.new(0, 30, 0, 60)
 panel.BackgroundColor3 = THEMES[1].bg
 panel.BackgroundTransparency = 0.12
@@ -795,7 +389,6 @@ unloadBtn.Font = Enum.Font.GothamBold
 unloadBtn.TextSize = 18
 unloadBtn.Parent = panel
 local ubc = Instance.new("UICorner") ubc.CornerRadius = UDim.new(0, 5) ubc.Parent = unloadBtn
-themeRefs.unloadBtn = unloadBtn
 
 local div = Instance.new("Frame")
 div.Size = UDim2.new(1, -32, 0, 1)
@@ -828,27 +421,8 @@ local categoryData = {
             if hBtn then hBtn.Visible = v end
         end },
     }},
-    { name = "Movement", items = {
-        { label = "Noclip",    kind = "toggle", stateKey = "noclip", on = function(v) setNoclip(v) end },
-        { label = "Fly",       kind = "toggle", stateKey = "fly", on = function(v) setFly(v) end },
-        { label = "Inf Slide", kind = "toggle", stateKey = "slideBtnShown", on = function(v)
-            state.slideBtnShown = v
-            if slideBtn then slideBtn.Visible = v end
-            if not v then setInfSlide(false) end
-        end },
-        { label = "Bhop",      kind = "toggle", stateKey = "bhopBtnShown", on = function(v)
-            state.bhopBtnShown = v
-            if bhopBtn then bhopBtn.Visible = v end
-            if not v then setBhop(false) end
-        end },
-    }},
     { name = "Visual", items = {
         { label = "ESP", kind = "toggle", stateKey = "esp", on = function(v) setESP(v) end },
-    }},
-    { name = "Bypass", items = {
-        { label = "Evade",      kind = "toggle", default = true, stateKey = "bypass", on = function(v) state.bypass = v if v then runBypass() end end },
-        { label = "Antikick",   kind = "toggle", default = true, stateKey = "antikick", on = function(v) state.antikick = v if v then hookKick() end end },
-        { label = "Autorejoin", kind = "toggle", default = true, stateKey = "autorejoin", on = function(v) state.autorejoin = v cfg.autorejoin.enabled = v end },
     }},
     { name = "Misc", items = {
         { label = "Anti Lag", kind = "toggle", stateKey = "antilag", on = function(v) setAntiLag(v) end },
@@ -1015,88 +589,9 @@ local hbs = Instance.new("UIStroke") hbs.Color = currentTheme.accent hbs.Thickne
 themeRefs.hBtn = hBtn
 themeRefs.hBtnStroke = hbs
 
-bhopBtn = Instance.new("TextButton")
-bhopBtn.Name = "BhopToggle"
-bhopBtn.Size = UDim2.new(0, 86, 0, 30)
-bhopBtn.Position = UDim2.new(0, 30, 0, 110)
-bhopBtn.BackgroundColor3 = currentTheme.rowOff
-bhopBtn.Text = "BHOP OFF"
-bhopBtn.TextColor3 = currentTheme.text
-bhopBtn.Font = Enum.Font.GothamBold
-bhopBtn.TextSize = 11
-bhopBtn.Active = true
-bhopBtn.Visible = false
-bhopBtn.Parent = gui
-local bbc = Instance.new("UICorner") bbc.CornerRadius = UDim.new(0, 6) bbc.Parent = bhopBtn
-local bbs = Instance.new("UIStroke") bbs.Color = currentTheme.stroke bbs.Thickness = 1 bbs.Parent = bhopBtn
-
-slideBtn = Instance.new("TextButton")
-slideBtn.Name = "SlideToggle"
-slideBtn.Size = UDim2.new(0, 86, 0, 30)
-slideBtn.Position = UDim2.new(0, 120, 0, 110)
-slideBtn.BackgroundColor3 = currentTheme.rowOff
-slideBtn.Text = "SLIDE OFF"
-slideBtn.TextColor3 = currentTheme.text
-slideBtn.Font = Enum.Font.GothamBold
-slideBtn.TextSize = 11
-slideBtn.Active = true
-slideBtn.Visible = false
-slideBtn.Parent = gui
-local sbc2 = Instance.new("UICorner") sbc2.CornerRadius = UDim.new(0, 6) sbc2.Parent = slideBtn
-local sbs2 = Instance.new("UIStroke") sbs2.Color = currentTheme.stroke sbs2.Thickness = 1 sbs2.Parent = slideBtn
-
-bhopBtn.MouseButton1Click:Connect(function()
-    setBhop(not state.bhop)
-end)
-slideBtn.MouseButton1Click:Connect(function()
-    setInfSlide(not state.slide)
-end)
-
-flyControlGui = Instance.new("Frame")
-flyControlGui.Name = "FlyControls"
-flyControlGui.Size = UDim2.new(0, 100, 0, 100)
-flyControlGui.Position = UDim2.new(1, -120, 0.5, -50)
-flyControlGui.BackgroundTransparency = 1
-flyControlGui.Visible = false
-flyControlGui.Parent = gui
-
-local btnUp = Instance.new("TextButton")
-btnUp.Size = UDim2.new(0, 44, 0, 44)
-btnUp.Position = UDim2.new(0, 28, 0, 0)
-btnUp.BackgroundColor3 = currentTheme.bg
-btnUp.Text = "↑"
-btnUp.TextColor3 = currentTheme.accent
-btnUp.Font = Enum.Font.GothamBold
-btnUp.TextSize = 22
-btnUp.Parent = flyControlGui
-local buC = Instance.new("UICorner") buC.CornerRadius = UDim.new(1, 0) buC.Parent = btnUp
-local buS = Instance.new("UIStroke") buS.Color = currentTheme.accent buS.Parent = btnUp
-
-local btnDown = Instance.new("TextButton")
-btnDown.Size = UDim2.new(0, 44, 0, 44)
-btnDown.Position = UDim2.new(0, 28, 0, 56)
-btnDown.BackgroundColor3 = currentTheme.bg
-btnDown.Text = "↓"
-btnDown.TextColor3 = currentTheme.accent
-btnDown.Font = Enum.Font.GothamBold
-btnDown.TextSize = 22
-btnDown.Parent = flyControlGui
-local bdC = Instance.new("UICorner") bdC.CornerRadius = UDim.new(1, 0) bdC.Parent = btnDown
-local bdS = Instance.new("UIStroke") bdS.Color = currentTheme.accent bdS.Parent = btnDown
-
-btnUp.MouseButton1Down:Connect(function() flyUp = true end)
-btnUp.MouseButton1Up:Connect(function() flyUp = false end)
-btnUp.MouseLeave:Connect(function() flyUp = false end)
-btnDown.MouseButton1Down:Connect(function() flyDown = true end)
-btnDown.MouseButton1Up:Connect(function() flyDown = false end)
-btnDown.MouseLeave:Connect(function() flyDown = false end)
-
 makeDraggable(panel, title)
 makeDraggable(openBtn)
 makeDraggable(hBtn)
-makeDraggable(bhopBtn)
-makeDraggable(slideBtn)
-makeDraggable(flyControlGui, btnUp)
 
 hBtn.MouseButton1Click:Connect(function() gotoPosition() end)
 
@@ -1121,23 +616,11 @@ local function unloadScript()
     state.unloaded = true
     print("[HAMUY] unloading script...")
 
-    pcall(setFly, false)
-    pcall(setNoclip, false)
-    pcall(setInfSlide, false)
-    pcall(setBhop, false)
     pcall(setESP, false)
     pcall(setAntiLag, false)
     pcall(setAntiAFK, false)
-    if flyConn then pcall(function() flyConn:Disconnect() end) flyConn = nil end
-    if flyBV then pcall(function() flyBV:Destroy() end) flyBV = nil end
-    if flyBG then pcall(function() flyBG:Destroy() end) flyBG = nil end
-    if noclipConn then pcall(function() noclipConn:Disconnect() end) noclipConn = nil end
-    if slideConn then pcall(function() slideConn:Disconnect() end) slideConn = nil end
-    if bhopConn then pcall(function() bhopConn:Disconnect() end) bhopConn = nil end
     if espConn then pcall(function() espConn:Disconnect() end) espConn = nil end
     if afkConn then pcall(function() afkConn:Disconnect() end) afkConn = nil end
-
-    pcall(resetCharacterState)
 
     pcall(function() gui:Destroy() end)
     for _, p in ipairs(Players:GetPlayers()) do
@@ -1153,38 +636,7 @@ unloadBtn.MouseButton1Click:Connect(unloadScript)
 
 loadPersisted()
 
-local function reapplyAfterSpawn()
-    if state.unloaded then return end
-    task.wait(0.4)
-    clearedConns = false
-    resetCharacterState()
-    applyNormalJump()
-    pcall(runBypass)
-    pcall(hookKick)
-    if state.noclip then setNoclip(true) end
-    if state.fly then setFly(true) end
-end
-lp.CharacterAdded:Connect(reapplyAfterSpawn)
-
-task.spawn(function()
-    if state.unloaded then return end
-    task.wait(0.5)
-    resetCharacterState()
-    applyNormalJump()
-    pcall(runBypass)
-    pcall(hookKick)
-    pcall(watchRejoin)
-    pcall(setAntiAFK, true)
-end)
-
-task.spawn(function()
-    while not state.unloaded do
-        task.wait(0.1)
-        applyNormalGravity()
-        applyNormalJump()
-    end
-end)
-
+-- auto reload setelah teleport
 pcall(function()
     queue_on_teleport(string.format([[loadstring(game:HttpGet("%s?t=" .. os.time()))()]], cfg.raw_url))
 end)
