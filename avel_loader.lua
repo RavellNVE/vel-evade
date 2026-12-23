@@ -1,11 +1,12 @@
 -- VEL_Simple.lua — AVEL build, ollie bench
 -- gui: HAMUY // SCRIPT BY AVEL
--- fix: hook Jumping dihapus (cuma Freefall), jump normal 50 + JumpHeight 7.2 + guard 0.1s
+-- fix: hookHumanoidState dihapus total (lompat natural), gravity 196.2 + watchers
 
 local cfg = {
     save_file = "vel_savedpos.txt",
     esp = { max_distance = 1000 },
     movement = { walk = 32, jump = 50, jump_height = 7.2 },
+    gravity = 196.2,
     slide = { speed = 45, keep = true },
     bhop = { jump = 50, max_speed = 45 },
     fly_speed = 60,
@@ -36,10 +37,55 @@ local state = {
     unloaded = false,
 }
 
--- ================= NORMAL JUMP GUARD =================
+-- ================= NORMAL JUMP + GRAVITY GUARD =================
+local function applyNormalGravity()
+    pcall(function()
+        if workspace.Gravity ~= cfg.gravity then
+            workspace.Gravity = cfg.gravity
+        end
+    end)
+end
+
+local function watchJumpProps()
+    local hum = lp.Character and lp.Character:FindFirstChildOfClass("Humanoid")
+    if not hum then return end
+    if hum:GetAttribute("HAMUY_Watch") then return end
+    hum:SetAttribute("HAMUY_Watch", true)
+
+    hum:GetPropertyChangedSignal("JumpPower"):Connect(function()
+        if state.fly or state.bhop then return end
+        if hum.JumpPower ~= cfg.movement.jump then
+            pcall(function() hum.JumpPower = cfg.movement.jump end)
+        end
+    end)
+    hum:GetPropertyChangedSignal("JumpHeight"):Connect(function()
+        if state.fly or state.bhop then return end
+        if hum.JumpHeight ~= cfg.movement.jump_height then
+            pcall(function() hum.JumpHeight = cfg.movement.jump_height end)
+        end
+    end)
+    hum:GetPropertyChangedSignal("UseJumpPower"):Connect(function()
+        if state.fly or state.bhop then return end
+        if hum.UseJumpPower ~= true then
+            pcall(function() hum.UseJumpPower = true end)
+        end
+    end)
+
+    if not workspace:GetAttribute("HAMUY_GravWatch") then
+        workspace:SetAttribute("HAMUY_GravWatch", true)
+        workspace:GetPropertyChangedSignal("Gravity"):Connect(function()
+            if state.fly then return end
+            if workspace.Gravity ~= cfg.gravity then
+                pcall(function() workspace.Gravity = cfg.gravity end)
+            end
+        end)
+    end
+end
+
 local function applyNormalJump()
     local hum = lp.Character and lp.Character:FindFirstChildOfClass("Humanoid")
     if not hum then return end
+    applyNormalGravity()
     if state.fly then return end
     if state.bhop then return end
     pcall(function()
@@ -51,6 +97,7 @@ local function applyNormalJump()
         end
         if hum.AutoRotate ~= true then hum.AutoRotate = true end
     end)
+    watchJumpProps()
 end
 
 -- ================= SAVE POS + AUTO NOCLIP =================
@@ -134,10 +181,11 @@ local function resetCharacterState()
             end
         end
     end
+    applyNormalGravity()
 end
 
--- ================= BYPASS =================
-local hookedState, hookedSpeed, clearedConns, hookedHealth = false, false, false, false
+-- ================= BYPASS (tanpa hook ChangeState) =================
+local hookedSpeed, clearedConns, hookedHealth = false, false, false
 local hookedRemotes = {}
 
 local function clearFlags()
@@ -161,23 +209,6 @@ local function clearACConnections()
             end)
         end
     end
-end
-
--- FIX: cuma hook Freefall, Jumping dibiarin normal
-local function hookHumanoidState()
-    if hookedState then return end
-    local hum = lp.Character and lp.Character:FindFirstChild("Humanoid")
-    if not hum then return end
-    hookedState = true
-    pcall(function()
-        local old
-        old = hookfunction(hum.ChangeState, function(self, state)
-            if state == Enum.HumanoidStateType.Freefall then
-                return old(self, Enum.HumanoidStateType.Running)
-            end
-            return old(self, state)
-        end)
-    end)
 end
 
 local function spoofSpeedGetter()
@@ -256,11 +287,11 @@ local function hookKickRemotes()
     end
 end
 
+-- hookHumanoidState DIHAPUS — lompat jadi natural
 local function runBypass()
     if not state.bypass then return end
     clearFlags()
     clearACConnections()
-    hookHumanoidState()
     spoofSpeedGetter()
     spoofHealth()
     hookKickRemotes()
@@ -999,11 +1030,11 @@ loadPersisted()
 local function reapplyAfterSpawn()
     if state.unloaded then return end
     task.wait(0.4)
-    hookedState, hookedSpeed, clearedConns, hookedHealth = false, false, false, false
+    hookedSpeed, clearedConns, hookedHealth = false, false, false
     resetCharacterState()
+    applyNormalJump()
     pcall(runBypass)
     pcall(hookKick)
-    applyNormalJump()
     if state.noclip then setNoclip(true) end
     if state.fly then setFly(true) end
     if state.slide then setInfSlide(true) end
@@ -1022,10 +1053,11 @@ task.spawn(function()
     pcall(setAntiAFK, true)
 end)
 
--- guard 0.1s: tarik balik jump normal kalau game reset
+-- guard 0.1s: gravity + jump normal
 task.spawn(function()
     while not state.unloaded do
         task.wait(0.1)
+        applyNormalGravity()
         applyNormalJump()
     end
 end)
