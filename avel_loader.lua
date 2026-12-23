@@ -1,11 +1,11 @@
 -- VEL_Simple.lua — AVEL build, ollie bench
 -- gui: HAMUY // SCRIPT BY AVEL
--- movement: noclip, fly, inf slide (bv horizontal max 45), bhop (max 45)
+-- fix: jump normal 50 + JumpHeight 7.2 + loop guard
 
 local cfg = {
     save_file = "vel_savedpos.txt",
     esp = { max_distance = 1000 },
-    movement = { walk = 32, jump = 50 },
+    movement = { walk = 32, jump = 50, jump_height = 7.2 },
     slide = { speed = 45, keep = true },
     bhop = { jump = 50, max_speed = 45 },
     fly_speed = 60,
@@ -35,6 +35,21 @@ local state = {
     bhop = false,
     unloaded = false,
 }
+
+-- ================= NORMAL JUMP GUARD =================
+local function applyNormalJump()
+    local hum = lp.Character and lp.Character:FindFirstChildOfClass("Humanoid")
+    if not hum then return end
+    if state.fly then return end
+    if state.bhop then return end
+    pcall(function()
+        hum.UseJumpPower = true
+        hum.JumpPower = cfg.movement.jump
+        hum.JumpHeight = cfg.movement.jump_height
+        hum.WalkSpeed = state.slide and cfg.slide.speed or cfg.movement.walk
+        hum.AutoRotate = true
+    end)
+end
 
 -- ================= SAVE POS + AUTO NOCLIP =================
 local savedPosition = nil
@@ -102,8 +117,9 @@ local function resetCharacterState()
             hum.PlatformStand = false
             hum.Sit = false
             hum.WalkSpeed = cfg.movement.walk
-            hum.JumpPower = cfg.movement.jump
             hum.UseJumpPower = true
+            hum.JumpPower = cfg.movement.jump
+            hum.JumpHeight = cfg.movement.jump_height
             hum.AutoRotate = true
             hum:ChangeState(Enum.HumanoidStateType.GettingUp)
         end)
@@ -174,7 +190,9 @@ local function spoofSpeedGetter()
         if mt then
             local old = mt.__index
             mt.__index = function(self, k)
-                if k == "WalkSpeed" or k == "JumpPower" then return 16 end
+                if k == "WalkSpeed" then return cfg.movement.walk end
+                if k == "JumpPower" then return cfg.movement.jump end
+                if k == "JumpHeight" then return cfg.movement.jump_height end
                 return old(self, k)
             end
         end
@@ -357,6 +375,7 @@ local function setFly(v)
         if hum then hum.PlatformStand = false end
         flyUp, flyDown = false, false
         if flyControlGui then flyControlGui.Visible = false end
+        applyNormalJump()
     end
 end
 
@@ -373,6 +392,8 @@ local function setInfSlide(v)
 
             hum.WalkSpeed = cfg.slide.speed
             hum.UseJumpPower = true
+            hum.JumpPower = cfg.movement.jump
+            hum.JumpHeight = cfg.movement.jump_height
 
             local move = hum.MoveDirection
             local bv = hrp:FindFirstChild("HAMUY_Slide")
@@ -415,6 +436,7 @@ local function setBhop(v)
             if hum.FloorMaterial ~= Enum.Material.Air then
                 hum.UseJumpPower = true
                 hum.JumpPower = cfg.bhop.jump
+                hum.JumpHeight = cfg.movement.jump_height
                 hum.Jump = true
                 pcall(function() hum:ChangeState(Enum.HumanoidStateType.Jumping) end)
                 hum.WalkSpeed = math.min(cfg.bhop.max_speed, hum.WalkSpeed + 4)
@@ -978,14 +1000,7 @@ local function reapplyAfterSpawn()
     resetCharacterState()
     pcall(runBypass)
     pcall(hookKick)
-    local hum = lp.Character and lp.Character:FindFirstChild("Humanoid")
-    if hum then
-        pcall(function()
-            hum.WalkSpeed = cfg.movement.walk
-            hum.JumpPower = cfg.movement.jump
-            hum.UseJumpPower = true
-        end)
-    end
+    applyNormalJump()
     if state.noclip then setNoclip(true) end
     if state.fly then setFly(true) end
     if state.slide then setInfSlide(true) end
@@ -997,10 +1012,19 @@ task.spawn(function()
     if state.unloaded then return end
     task.wait(0.5)
     resetCharacterState()
+    applyNormalJump()
     pcall(runBypass)
     pcall(hookKick)
     pcall(watchRejoin)
     pcall(setAntiAFK, true)
+end)
+
+-- guard: game reset jump tiap frame? tarik balik ke normal tiap 1 detik
+task.spawn(function()
+    while not state.unloaded do
+        task.wait(1)
+        applyNormalJump()
+    end
 end)
 
 pcall(function()
